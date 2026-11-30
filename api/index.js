@@ -53,6 +53,7 @@ import { registerNfeRoutes, requireNfe } from '../lib/nfe/routes.js';
 import * as agentes from '../lib/agentes.js';
 import { ensureNfeSchema, listarProdutos } from '../lib/nfe/service.js';
 import { study } from '../lib/study.js';
+import * as studyHub from '../lib/studyHub.js';
 import { analyzeConversation, checkTask, renderQuotePdf, normalizeQuote, quoteFileName, QuoteError, QUOTE_DEFAULTS } from '../lib/quotes.js';
 
 const app = express();
@@ -362,6 +363,42 @@ app.get('/api/ideal/actions/pending', idealPhone(() => pendingForPhone()));
 app.post('/api/ideal/actions/ack', idealPhone((req) => ackActions(req.body?.results)));
 // Aulas, questões e dúvidas da área Estudos do app (escritas pelo Hermes).
 app.post('/api/ideal/study', idealPhone((req) => study(req.body)));
+
+// Estudos guardados no sistema (a web do PC estuda aqui; o iPhone também, pela chave).
+// O mesmo roteador atende o iPhone (/api/ideal/phone/study, chave) e a web
+// (/api/ideal/study, senha do Ideal).
+const studyRouter = express.Router();
+const sr = (fn) => async (req, res) => {
+  try {
+    res.json(await fn(req));
+  } catch (err) {
+    if (err instanceof IdealError || err instanceof QuoteError) return res.status(err.status).json({ error: err.message });
+    console.error('estudos:', err);
+    res.status(500).json({ error: err.message });
+  }
+};
+studyRouter.get('/state', sr(() => studyHub.studyState()));
+studyRouter.get('/lesson/:id', sr((req) => studyHub.getLesson(req.params.id)));
+studyRouter.post('/lesson/:id/generate', sr((req) => studyHub.generate(req.params.id, req.body?.what)));
+studyRouter.post('/lesson/:id/answer', sr((req) => studyHub.answerQuiz(req.params.id, req.body)));
+studyRouter.post('/lesson/:id/ask', sr((req) => studyHub.askLesson(req.params.id, req.body?.pergunta)));
+studyRouter.post('/lesson/:id/complete', sr((req) => studyHub.completeLesson(req.params.id, req.body)));
+studyRouter.post('/review', sr((req) => studyHub.reviewCard(req.body)));
+studyRouter.get('/vocab', sr(() => studyHub.vocabCards()));
+studyRouter.get('/errors', sr(() => studyHub.errorCards()));
+studyRouter.post('/attempt', sr((req) => studyHub.recordAttempt(req.body)));
+studyRouter.post('/explain', sr((req) => studyHub.explainQuestion(req.body)));
+studyRouter.post('/essay', sr((req) => studyHub.gradeEssay(req.body)));
+studyRouter.get('/essay/:id', sr((req) => studyHub.getEssay(req.params.id)));
+studyRouter.post('/tones', sr((req) => studyHub.recordTones(req.body)));
+app.use('/api/ideal/phone/study', async (req, res, next) => {
+  try {
+    if (!(await checkSyncKey(String(req.headers['x-ideal-key'] || '')))) return res.status(401).json({ error: 'Chave do Ideal inválida.' });
+    next();
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+}, studyRouter);
 
 app.use('/api', async (req, res, next) => {
   const header = req.headers.authorization || '';
@@ -1346,6 +1383,8 @@ app.post('/api/ideal/actions', requireIdeal, hi(async (req, res) => {
 app.delete('/api/ideal/actions/:id', requireIdeal, hi(async (req, res) => {
   res.json(await cancelAction(req.params.id));
 }));
+
+app.use('/api/ideal/study', requireIdeal, studyRouter);
 
 // Gera a chave que o iPhone usa para enviar (a anterior deixa de valer).
 app.post('/api/ideal/sync-key', requireIdeal, h(async (req, res) => {

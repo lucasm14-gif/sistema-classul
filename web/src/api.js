@@ -307,7 +307,10 @@ export const api = {
   idealSnapshot: () => idealRequest('/api/ideal/snapshot'),
   idealSyncKey: () => idealRequest('/api/ideal/sync-key', { method: 'POST' }),
   idealAction: (type, payload) => idealRequest('/api/ideal/actions', { method: 'POST', body: JSON.stringify({ type, payload }) }),
-  idealCancelAction: (id) => idealRequest(`/api/ideal/actions/${id}`, { method: 'DELETE' })
+  idealCancelAction: (id) => idealRequest(`/api/ideal/actions/${id}`, { method: 'DELETE' }),
+  // Estudos do Ideal (guardados no sistema): GET sem corpo, POST com corpo.
+  idealStudy: (path, body) =>
+    idealRequest(`/api/ideal/study${path}`, body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) })
 };
 
 // ---- Agentes (chats do Hermes com o Lucas) ----

@@ -9,7 +9,7 @@ import { Panel, Delta } from './ui';
 import Today from './pages/Today';
 import Routine from './pages/Routine';
 import { Workout, Goals, Ideas, Targets } from './pages/More';
-import Study from './pages/Study';
+import StudyApp from './study/StudyApp';
 import './ideal.css';
 
 // Ideal na web: o painel do app do Mac, com os dados que o iPhone manda para o
@@ -711,7 +711,7 @@ export default function Ideal({ onAuthError, onExit }) {
           {snap && page === 'objetivos' && <Goals snap={snap} act={act} />}
           {snap && page === 'ideias' && <Ideas snap={snap} act={act} />}
           {snap && page === 'metas' && <Targets raw={raw} act={act} />}
-          {snap && page === 'estudos' && <Study raw={raw} />}
+          {page === 'estudos' && <StudyApp onLocked={onLocked} />}
           {!data && !error && (
             <p className="idl-empty center">
               <LoaderCircle size={16} className="idl-spin" /> carregando…
