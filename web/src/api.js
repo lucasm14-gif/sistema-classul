@@ -157,6 +157,7 @@ export const nfeApi = {
   danfe: (id) => nfeBlob(`/api/nfe/notas/${id}/danfe`),
   xml: (id) => nfeBlob(`/api/nfe/notas/${id}/xml`),
   eventoXml: (id) => nfeBlob(`/api/nfe/eventos/${id}/xml`),
+  eventoPdf: (id) => nfeBlob(`/api/nfe/eventos/${id}/pdf`),
   inutilizar: (data) => nfeRequest('/api/nfe/inutilizar', { method: 'POST', body: json(data) }),
   inutilizacoes: () => nfeRequest('/api/nfe/inutilizacoes'),
   consultarChave: (chave) => nfeRequest('/api/nfe/consultar-chave', { method: 'POST', body: json({ chave }) }),

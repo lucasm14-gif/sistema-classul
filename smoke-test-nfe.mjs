@@ -245,6 +245,8 @@ try {
   check('CC-e curta recusada', r.status === 400);
   r = await call('POST', `/nfe/notas/${n1.id}/cce`, { correcao: 'Correcao do complemento do endereco do destinatario' });
   check('CC-e registrada', r.status === 200 && r.body.cce_seq === 1 && r.body.eventos.length === 1);
+  r = await call('GET', `/nfe/eventos/${r.body.eventos[0].id}/pdf`);
+  check('PDF da CC-e (DACCe)', r.status === 200 && r.body.slice(0, 4).toString() === '%PDF');
   r = await call('POST', `/nfe/notas/${n1.id}/cancelar`, { justificativa: 'Cliente desistiu da compra' });
   check('nota cancelada', r.status === 200 && r.body.situacao === 'cancelada');
   r = await call('POST', `/nfe/notas/${n1.id}/cancelar`, { justificativa: 'Cliente desistiu da compra' });

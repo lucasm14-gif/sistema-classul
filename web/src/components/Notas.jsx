@@ -1172,9 +1172,16 @@ function NotaModal({ id, onClose, onChanged, onCorrigir, onCopiar, onError, toas
                   <div className="text-xs text-slate-400">{e.c_stat} · {e.motivo}{e.created_by ? ` · por ${e.created_by}` : ''}</div>
                 </div>
                 {e.protocolo && (
-                  <button className="text-xs font-bold text-brand-700 hover:underline" onClick={() => run('ev', async () => abrirBlob(await nfeApi.eventoXml(e.id), `evento-${e.id}.xml`))}>
-                    XML
-                  </button>
+                  <div className="flex items-center gap-3 shrink-0">
+                    {e.tipo === 'cce' && (
+                      <button className="text-xs font-bold text-brand-700 hover:underline" onClick={() => run('evpdf', async () => abrirBlob(await nfeApi.eventoPdf(e.id), `carta-correcao-${e.seq}-nfe-${nota.numero}.pdf`))}>
+                        PDF
+                      </button>
+                    )}
+                    <button className="text-xs font-bold text-brand-700 hover:underline" onClick={() => run('ev', async () => abrirBlob(await nfeApi.eventoXml(e.id), `evento-${e.id}.xml`))}>
+                      XML
+                    </button>
+                  </div>
                 )}
               </div>
             ))}
