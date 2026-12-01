@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Check, LoaderCircle, Send, RefreshCw, PenLine, Sparkles } from 'lucide-react';
+import { ArrowLeft, Check, LoaderCircle, Send, RefreshCw, PenLine, Sparkles, Focus, Minimize2, MessageCircleQuestion, X } from 'lucide-react';
 import { Panel } from '../ui';
 import { study, useCall, useKeys, Rich, Say, LETTERS, useElapsed, dm } from './kit';
 import { WordPad } from './Chinese';
@@ -57,6 +57,27 @@ export default function Lesson({ topicId, onLocked, onBack, onChanged }) {
   const [genError, setGenError] = useState('');
   const [question, setQuestion] = useState('');
   const [writing, setWriting] = useState(null);
+  // Modo foco: só a aula na tela (sem menu, números e painéis); as questões aparecem
+  // depois que a aula acaba e as dúvidas ficam num botão. Fica lembrado.
+  const [focus, setFocus] = useState(() => {
+    try {
+      return localStorage.getItem('idl-study-focus') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [lessonDone, setLessonDone] = useState(false);
+  const [doubtOpen, setDoubtOpen] = useState(false);
+  const toggleFocus = (v) => {
+    setFocus(v);
+    setDoubtOpen(false);
+    try {
+      localStorage.setItem('idl-study-focus', v ? '1' : '0');
+    } catch {
+      /* sem armazenamento */
+    }
+  };
+  useKeys({ Escape: () => (doubtOpen ? setDoubtOpen(false) : focus && toggleFocus(false)) }, [doubtOpen, focus]);
   const { busy, error, run } = useCall(onLocked);
   const timer = useElapsed();
   const qStart = useRef(Date.now());
@@ -142,10 +163,15 @@ export default function Lesson({ topicId, onLocked, onBack, onChanged }) {
   const right = qs.filter((q) => q.escolha === q.correta).length;
 
   return (
-    <div className="idl-lesson">
+    <div className={`idl-lesson ${focus ? 'focus' : ''}`}>
       <div className="idl-lesson-top">
-        <button className="idl-btn" onClick={onBack}>
-          <ArrowLeft size={14} /> Voltar
+        {!focus && (
+          <button className="idl-btn" onClick={onBack}>
+            <ArrowLeft size={14} /> Voltar
+          </button>
+        )}
+        <button className={`idl-btn ${focus ? '' : 'ghost'}`} onClick={() => toggleFocus(!focus)} title={focus ? 'Sair do modo foco (Esc)' : 'Mostrar só a aula'}>
+          {focus ? <Minimize2 size={14} /> : <Focus size={14} />} {focus ? 'Sair do foco' : 'Modo foco'}
         </button>
         <span className="idl-mono">
           {topic.track === 'chines' ? 'Chinês' : 'ENEM'} · {topic.area} · {Math.round(timer.ms / 60000)} min nesta aula
@@ -179,6 +205,7 @@ export default function Lesson({ topicId, onLocked, onBack, onChanged }) {
               busy={busy}
               onComplete={complete}
               onRegenerate={regenerate}
+              onFinished={setLessonDone}
             />
           )}
           {interactive && lesson.pendente && !gen.aula2 && genError && (
@@ -235,7 +262,9 @@ export default function Lesson({ topicId, onLocked, onBack, onChanged }) {
         </Panel>
 
         <div className="idl-lesson-side">
+          {(!focus || !interactive || lessonDone || data.completed_at) && (
           <Panel
+            className={focus ? 'idl-focus-quiz' : ''}
             title="Questões"
             right={qs.length ? <span className="idl-mono">{right}/{qs.filter((q) => q.escolha != null).length} · {data.correct}/{data.answered} no total</span> : null}
           >
@@ -255,8 +284,24 @@ export default function Lesson({ topicId, onLocked, onBack, onChanged }) {
               </button>
             )}
           </Panel>
+          )}
 
-          <Panel title="Dúvidas">
+          {focus && !doubtOpen && (
+            <button className="idl-doubt-fab" onClick={() => setDoubtOpen(true)} title="Tirar uma dúvida com o Hermes">
+              <MessageCircleQuestion size={18} /> Dúvida{chat.length ? ` · ${chat.length}` : ''}
+            </button>
+          )}
+          <Panel
+            title="Dúvidas"
+            className={focus ? `idl-doubt-drawer ${doubtOpen ? 'open' : ''}` : ''}
+            right={
+              focus ? (
+                <button className="idl-icon sm" onClick={() => setDoubtOpen(false)} title="Fechar (Esc)">
+                  <X size={12} />
+                </button>
+              ) : null
+            }
+          >
             {chat.map((c, i) => (
               <div key={i} className="idl-study-qa">
                 <span className="q">{c.p}</span>

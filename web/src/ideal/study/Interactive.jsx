@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowRight, Check, Eye, Lightbulb, LoaderCircle, PlayCircle, RotateCcw, Sparkles } from 'lucide-react';
-import { Rich, LETTERS, useKeys } from './kit';
+import { ArrowDown, ArrowRight, Check, Eye, ImageIcon, Lightbulb, LoaderCircle, MessageSquareText, PlayCircle, RotateCcw, Sparkles } from 'lucide-react';
+import { Rich, LETTERS, useKeys, study } from './kit';
 
 // Aula interativa do ENEM (versão 2 da aula): uma sequência de passos curtos feita
 // na tela, no estilo Brilliant/Khan Academy. Cada passo só libera o próximo quando o
@@ -186,12 +186,46 @@ function Feedback({ ok, children }) {
 
 // ---------- passos ----------
 
-function Ideia({ p, onDone }) {
+function ConceptImage({ img, onRetry, alt }) {
+  const [zoom, setZoom] = useState(false);
+  if (img?.status === 'pronta')
+    return (
+      <>
+        <figure className="idl-ix-img" onClick={() => setZoom(true)} title="Ampliar">
+          <img src={img.src} alt={alt} />
+        </figure>
+        {zoom && (
+          <div className="idl-ix-zoom" onClick={() => setZoom(false)}>
+            <img src={img.src} alt={alt} />
+          </div>
+        )}
+      </>
+    );
+  if (img?.status === 'erro')
+    return (
+      <div className="idl-ix-img wait">
+        <span>Não consegui desenhar esta ilustração.</span>
+        <button className="idl-btn sm" onClick={onRetry}>
+          <RotateCcw size={12} /> Tentar de novo
+        </button>
+      </div>
+    );
+  return (
+    <div className="idl-ix-img wait">
+      <ImageIcon size={16} />
+      <span>{img?.status === 'gerando' ? 'Desenhando a ilustração…' : 'Ilustração na fila…'}</span>
+      <small>gpt-image · ~45 s</small>
+    </div>
+  );
+}
+
+function Ideia({ p, onDone, img, onRetryImg }) {
   useEffect(() => onDone(true), []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <>
       <Kicker icon={Lightbulb}>ideia</Kicker>
       {p.titulo && <h3 className="idl-ix-title">{p.titulo}</h3>}
+      {p.imagem && <ConceptImage img={img} onRetry={onRetryImg} alt={p.imagem} />}
       <Rich text={p.texto} className="idl-ix-text" />
       {p.exemplo && (
         <div className="idl-ix-example">
@@ -745,13 +779,138 @@ function Grafico({ p, done, onDone }) {
   );
 }
 
-const STEPS = { ideia: Ideia, prever: Prever, checar: Checar, resolvido: Resolvido, completar: Completar, vf: VF, ligar: Ligar, ordenar: Ordenar, fluxo: Fluxo, barras: Barras, grafico: Grafico };
-const SCORED = new Set(['checar', 'completar', 'vf', 'ligar', 'ordenar']);
+function Explicar({ p, done, onDone, active, topicId, idx }) {
+  const [txt, setTxt] = useState('');
+  const [res, setRes] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [gaveUp, setGaveUp] = useState(false);
+  const box = useRef(null);
+  useEffect(() => {
+    if (active && !done) box.current?.focus({ preventScroll: true });
+  }, [active, done]);
+  const send = async () => {
+    if (txt.trim().length < 8 || busy) return;
+    setBusy(true);
+    setErr('');
+    try {
+      const r = await study(`/lesson/${topicId}/explain`, { idx, resposta: txt.trim() });
+      setRes(r);
+      onDone(r.veredito === 'certo');
+    } catch (e) {
+      setErr(e.message || 'Não consegui corrigir agora.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const giveUp = () => {
+    setGaveUp(true);
+    onDone(false);
+  };
+  const label = { certo: 'Você explicaria isso para alguém. 👏', quase: 'Quase lá.', errado: 'Ainda não — vale reler.' };
+  const shown = res || gaveUp || done;
+  return (
+    <>
+      <Kicker icon={MessageSquareText}>explique com suas palavras</Kicker>
+      <Rich text={p.pergunta} className="idl-ix-q" />
+      <p className="idl-note" style={{ marginTop: 4 }}>Escreva como se ensinasse um amigo, sem olhar para cima. Se travar, é aí que está o buraco.</p>
+      {!shown && (
+        <>
+          <textarea
+            ref={box}
+            className="idl-input idl-ix-explain"
+            rows={4}
+            value={txt}
+            placeholder="Com as minhas palavras…"
+            onChange={(e) => setTxt(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && (e.metaKey || e.ctrlKey) && (e.preventDefault(), send())}
+          />
+          <div className="idl-ix-row">
+            <button className="idl-btn sm primary" disabled={busy || txt.trim().length < 8} onClick={send}>
+              {busy ? <LoaderCircle size={13} className="idl-spin" /> : <Check size={13} />} {busy ? 'Corrigindo…' : 'Enviar'} <kbd>⌘ enter</kbd>
+            </button>
+            <button className="idl-btn sm" disabled={busy} onClick={giveUp}>
+              Não sei explicar
+            </button>
+            {err && <span className="idl-mono bad">{err}</span>}
+          </div>
+        </>
+      )}
+      {res && (
+        <>
+          <blockquote className="idl-ix-mine">{txt}</blockquote>
+          <Feedback ok={res.veredito === 'certo' ? true : res.veredito === 'errado' ? false : undefined}>
+            <b>{label[res.veredito]}</b>
+            {res.comentario && <p>{res.comentario}</p>}
+            {res.acertou?.length > 0 && <ul className="idl-ix-list ok">{res.acertou.map((x, i) => <li key={i}>{x}</li>)}</ul>}
+            {res.faltou?.length > 0 && <ul className="idl-ix-list no">{res.faltou.map((x, i) => <li key={i}>{x}</li>)}</ul>}
+            {res.modelo && (
+              <div className="idl-ix-model">
+                <span>uma boa explicação</span>
+                {res.modelo}
+              </div>
+            )}
+          </Feedback>
+        </>
+      )}
+      {!res && (gaveUp || done) && (
+        <Feedback>
+          <b>Uma boa explicação passa por:</b>
+          <ul className="idl-ix-list">{p.chave.map((x, i) => <li key={i}>{x}</li>)}</ul>
+        </Feedback>
+      )}
+    </>
+  );
+}
+
+/** Ilustrações da aula, uma por vez (cada uma ~45 s na VPS), consultando a cada 5 s. */
+function useLessonImages(topicId, passos) {
+  const [imgs, setImgs] = useState({});
+  const [nonce, setNonce] = useState(0);
+  const wanted = passos.map((p, i) => (p.imagem ? i : -1)).filter((i) => i >= 0).join(',');
+  const retryRef = useRef(new Set());
+  useEffect(() => {
+    let alive = true;
+    const list = wanted ? wanted.split(',').map(Number) : [];
+    (async () => {
+      for (const idx of list) {
+        let tries = 0;
+        while (alive && tries++ < 60) {
+          let r;
+          try {
+            const retry = retryRef.current.has(idx);
+            retryRef.current.delete(idx);
+            r = await study(`/lesson/${topicId}/image`, { idx, retry });
+          } catch (e) {
+            r = { status: 'erro', erro: e.message };
+          }
+          if (!alive) return;
+          setImgs((m) => ({ ...m, [idx]: r }));
+          if (r.status !== 'gerando') break;
+          await new Promise((res) => setTimeout(res, 5000));
+        }
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [topicId, wanted, nonce]);
+  const retry = (idx) => {
+    retryRef.current.add(idx);
+    setImgs((m) => ({ ...m, [idx]: { status: 'gerando' } }));
+    setNonce((n) => n + 1);
+  };
+  return [imgs, retry];
+}
+
+const STEPS = { explicar: Explicar, ideia: Ideia, prever: Prever, checar: Checar, resolvido: Resolvido, completar: Completar, vf: VF, ligar: Ligar, ordenar: Ordenar, fluxo: Fluxo, barras: Barras, grafico: Grafico };
+const SCORED = new Set(['checar', 'completar', 'vf', 'ligar', 'ordenar', 'explicar']);
 
 // ---------- a aula ----------
 
-export default function InteractiveLesson({ topicId, lesson, completed, pending, onRegenerate, onComplete, busy }) {
+export default function InteractiveLesson({ topicId, lesson, completed, pending, onRegenerate, onComplete, busy, onFinished }) {
   const passos = lesson.passos || [];
+  const [imgs, retryImg] = useLessonImages(topicId, passos);
   const [prog, setProg] = useStored(`idl-ix-${topicId}`, { at: 0, res: {} });
   const [redo, setRedo] = useState(false);
   const review = Boolean(completed) && !redo;
@@ -760,6 +919,9 @@ export default function InteractiveLesson({ topicId, lesson, completed, pending,
   const refs = useRef([]);
   const end = useRef(null);
   const finished = at >= passos.length && !pending;
+  useEffect(() => {
+    onFinished?.(finished);
+  }, [finished]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const markDone = (i) => (firstTry) => {
     setReady((r) => (r[i] ? r : { ...r, [i]: true }));
@@ -809,13 +971,13 @@ export default function InteractiveLesson({ topicId, lesson, completed, pending,
         const isNow = !review && i === at;
         return (
           <section key={i} ref={(el) => (refs.current[i] = el)} className={`idl-ix-step t-${p.tipo} ${isNow ? 'now' : 'past'}`}>
-            <C p={p} done={review || i < at || prog.res[i] != null} active={isNow} onDone={markDone(i)} />
+            <C p={p} done={review || i < at || prog.res[i] != null} active={isNow} onDone={markDone(i)} topicId={topicId} idx={i} img={imgs[i]} onRetryImg={() => retryImg(i)} />
             {isNow && (
               <div className="idl-ix-next">
                 <button className="idl-btn primary" disabled={!canGo} onClick={advance}>
                   Continuar <ArrowDown size={14} />
                 </button>
-                <span className="idl-mono muted">{canGo ? 'enter' : SCORED.has(p.tipo) || p.tipo === 'prever' ? 'responda para seguir' : p.tipo === 'resolvido' ? 'revele as etapas' : p.tipo === 'grafico' ? 'mexa no gráfico' : ''}</span>
+                <span className="idl-mono muted">{canGo ? 'enter' : p.tipo === 'explicar' ? 'explique para seguir' : SCORED.has(p.tipo) || p.tipo === 'prever' ? 'responda para seguir' : p.tipo === 'resolvido' ? 'revele as etapas' : p.tipo === 'grafico' ? 'mexa no gráfico' : ''}</span>
               </div>
             )}
           </section>

@@ -744,3 +744,42 @@
 @media (prefers-reduced-motion: reduce) {
   .idl-ix-step, .idl-ix-fb, .idl .shake, .idl-ix-progress span.now { animation: none; }
 }
+
+/* ---------- modo foco da aula ---------- */
+.idl-btn.ghost { border-color: transparent; color: var(--text2); }
+.idl-btn.ghost:hover { color: var(--text); }
+.idl-lesson.focus { position: fixed; inset: 0; z-index: 300; overflow-y: auto; padding: 18px 24px 80px; background: radial-gradient(900px 600px at 50% -10%, rgba(255, 255, 255, 0.07), transparent 70%), #0a0a0b; animation: idl-in 0.3s ease both; }
+.idl-lesson.focus .idl-lesson-top { max-width: 860px; width: 100%; margin: 0 auto; }
+.idl-lesson.focus .idl-lesson-cols { grid-template-columns: minmax(0, 1fr); max-width: 860px; margin: 0 auto; }
+.idl-lesson.focus .idl-lesson-side { position: static; max-height: none; overflow: visible; }
+.idl-lesson.focus .idl-study-lesson { background: transparent; border-color: transparent; box-shadow: none; padding: 8px 0; }
+.idl-lesson.focus .idl-study-lesson h2 { font-size: 30px; }
+.idl-lesson.focus .idl-ix-progress { background: linear-gradient(to bottom, #0a0a0b 70%, transparent); }
+.idl-focus-quiz { animation: idl-ix-rise 0.45s ease both; }
+.idl-doubt-fab { position: fixed; right: 24px; bottom: 24px; z-index: 320; display: inline-flex; align-items: center; gap: 8px; padding: 12px 18px; border-radius: 999px; background: var(--text); color: #000; font-weight: 600; font-size: 13px; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5); transition: transform 0.15s; }
+.idl-doubt-fab:hover { transform: translateY(-2px); }
+.idl-lesson.focus .idl-doubt-drawer { position: fixed; top: 0; right: 0; bottom: 0; z-index: 330; width: min(440px, 100vw); border-radius: 22px 0 0 22px; background: #121214; overflow-y: auto; transform: translateX(105%); transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.idl-lesson.focus .idl-doubt-drawer.open { transform: none; box-shadow: -20px 0 60px rgba(0, 0, 0, 0.6); }
+
+/* ilustrações */
+.idl-ix-img { margin: 4px 0 14px; border-radius: 16px; overflow: hidden; border: 1px solid var(--line); background: #0d0d0f; cursor: zoom-in; animation: idl-ix-rise 0.5s ease both; }
+.idl-ix-img img { display: block; width: 100%; height: auto; }
+.idl-ix-img.wait { cursor: default; aspect-ratio: 3 / 2; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--text2); font-size: 13px;
+  background: linear-gradient(110deg, rgba(255, 255, 255, 0.02) 30%, rgba(255, 255, 255, 0.07) 50%, rgba(255, 255, 255, 0.02) 70%) 0 0 / 300% 100%, #0d0d0f; animation: idl-ix-shimmer 1.8s linear infinite; }
+.idl-ix-img.wait small { font-family: var(--mono); font-size: 10px; color: var(--text3); }
+@keyframes idl-ix-shimmer { to { background-position: -300% 0, 0 0; } }
+.idl-ix-zoom { position: fixed; inset: 0; z-index: 400; display: flex; align-items: center; justify-content: center; padding: 3vw; background: rgba(0, 0, 0, 0.88); cursor: zoom-out; animation: idl-in 0.2s ease both; }
+.idl-ix-zoom img { max-width: 100%; max-height: 100%; border-radius: 14px; }
+
+/* explique com suas palavras */
+.idl .idl-ix-explain { margin-top: 10px; resize: vertical; min-height: 96px; line-height: 1.5; font-size: 15px; }
+.idl-ix-mine { margin: 10px 0 0; padding: 10px 14px; border-left: 2px solid var(--line2); color: var(--text2); font-size: 14px; font-style: italic; white-space: pre-wrap; }
+.idl-ix-fb p { margin-top: 2px; }
+.idl-ix-list { margin-top: 8px; padding-left: 18px; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.idl-ix-list li { position: relative; font-size: 13.5px; }
+.idl-ix-list li::before { content: '•'; position: absolute; left: -14px; color: var(--text3); }
+.idl-ix-list.ok li::before { content: '✓'; color: var(--good); }
+.idl-ix-list.no li::before { content: '✗'; color: var(--bad); }
+.idl-ix-model { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: rgba(255, 255, 255, 0.05); font-size: 14px; line-height: 1.5; }
+.idl-ix-model span { display: block; font-family: var(--mono); font-size: 10px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--text3); margin-bottom: 4px; }
+@media (max-width: 720px) { .idl-lesson.focus { padding: 12px 14px 80px; } }

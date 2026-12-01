@@ -13,9 +13,11 @@
     "@xmldom/xmldom": "^0.9.8",
     "cors": "^2.8.5",
     "express": "^4.21.2",
+    "jpeg-js": "^0.4.4",
     "node-forge": "^1.4.3",
     "pdfkit": "^0.17.2",
     "pg": "^8.13.1",
+    "pngjs": "^7.0.0",
     "xml-crypto": "^6.4.0"
   },
   "devDependencies": {
