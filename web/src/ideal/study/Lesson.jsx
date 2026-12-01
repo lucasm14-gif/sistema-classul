@@ -3,6 +3,7 @@ import { ArrowLeft, Check, LoaderCircle, Send, RefreshCw, PenLine, Sparkles } fr
 import { Panel } from '../ui';
 import { study, useCall, useKeys, Rich, Say, LETTERS, useElapsed, dm } from './kit';
 import { WordPad } from './Chinese';
+import InteractiveLesson from './Interactive';
 
 // Uma aula: teoria escrita pelo Hermes, palavras (no chinês), questões de fixação
 // com correção na hora e dúvidas. Concluir transforma as palavras em cartões.
@@ -52,7 +53,7 @@ function Question({ q, i, onAnswer, active, busy }) {
 
 export default function Lesson({ topicId, onLocked, onBack, onChanged }) {
   const [data, setData] = useState(null);
-  const [gen, setGen] = useState({ aula: false, questoes: false });
+  const [gen, setGen] = useState({ aula: false, aula2: false, questoes: false });
   const [genError, setGenError] = useState('');
   const [question, setQuestion] = useState('');
   const [writing, setWriting] = useState(null);
@@ -71,9 +72,12 @@ export default function Lesson({ topicId, onLocked, onBack, onChanged }) {
       setGen((g) => ({ ...g, [what]: true }));
       setGenError('');
       try {
-        setData(await study(`/lesson/${topicId}/generate`, { what }));
+        const d = await study(`/lesson/${topicId}/generate`, { what });
+        setData(d);
+        return d;
       } catch (err) {
         if (!onLocked(err)) setGenError(err.message);
+        return null;
       } finally {
         setGen((g) => ({ ...g, [what]: false }));
       }
@@ -81,13 +85,33 @@ export default function Lesson({ topicId, onLocked, onBack, onChanged }) {
     [topicId, onLocked]
   );
 
-  // Primeira vez no tema: pede a aula e as questões juntas (cada uma ~20–30 s).
+  // Primeira vez no tema. Chinês: aula e questões juntas (~20–30 s cada). ENEM: a aula
+  // interativa vem em duas metades (~25 s + ~35 s) e as questões depois, uma chamada
+  // por vez para o Hermes não recusar (429); o aluno já começa pela primeira metade.
   useEffect(() => {
     if (!data || asked.current) return;
     asked.current = true;
-    if (!data.lesson) generate('aula');
-    if (!data.quiz) generate('questoes');
+    if (data.topic.track !== 'enem') {
+      if (!data.lesson) generate('aula');
+      if (!data.quiz) generate('questoes');
+      return;
+    }
+    (async () => {
+      let d = data;
+      if (!d.lesson) d = await generate('aula');
+      if (d?.lesson?.pendente) d = (await generate('aula2')) || d;
+      if (d && !d.quiz) await generate('questoes');
+    })();
   }, [data, generate]);
+  const regenerate = async () => {
+    try {
+      localStorage.removeItem(`idl-ix-${topicId}`);
+    } catch {
+      /* sem armazenamento */
+    }
+    const d = await generate('aula');
+    if (d?.lesson?.pendente) await generate('aula2');
+  };
 
   const answer = (index, choice) =>
     run(async () => {
@@ -112,6 +136,7 @@ export default function Lesson({ topicId, onLocked, onBack, onChanged }) {
   if (!data) return <Panel title="Aula">{error ? <p className="idl-error">{error}</p> : <Waiting what="nada ainda" />}</Panel>;
   const { topic, lesson, quiz, chat = [] } = data;
   const qs = quiz?.questoes || [];
+  const interactive = lesson?.versao === 2 && Array.isArray(lesson.passos);
   const firstOpen = qs.findIndex((q) => q.escolha == null);
   const allAnswered = qs.length > 0 && firstOpen === -1;
   const right = qs.filter((q) => q.escolha === q.correta).length;
@@ -138,13 +163,38 @@ export default function Lesson({ topicId, onLocked, onBack, onChanged }) {
         <Panel className="idl-study-lesson">
           <h2>{lesson?.titulo || topic.title}</h2>
           {lesson?.resumo && <p className="idl-study-sum">{lesson.resumo}</p>}
-          {gen.aula && <Waiting what="a aula" />}
+          {gen.aula && <Waiting what={lesson ? 'uma aula nova' : 'a aula'} />}
           {!lesson && !gen.aula && (
             <button className="idl-btn" onClick={() => generate('aula')}>
               <Sparkles size={13} /> Pedir a aula
             </button>
           )}
-          {lesson?.secoes?.map((s, i) => (
+          {interactive && !gen.aula && (
+            <InteractiveLesson
+              key={lesson.titulo + lesson.passos.length}
+              topicId={topicId}
+              lesson={lesson}
+              completed={data.completed_at}
+              pending={lesson.pendente}
+              busy={busy}
+              onComplete={complete}
+              onRegenerate={regenerate}
+            />
+          )}
+          {interactive && lesson.pendente && !gen.aula2 && genError && (
+            <button className="idl-btn" onClick={() => generate('aula2')}>
+              <RefreshCw size={13} /> Tentar a segunda metade de novo
+            </button>
+          )}
+          {!interactive && topic.track === 'enem' && lesson && !gen.aula && (
+            <div className="idl-ix-upgrade">
+              <span>Esta aula é só texto.</span>
+              <button className="idl-btn sm primary" onClick={regenerate}>
+                <Sparkles size={13} /> Refazer como aula interativa
+              </button>
+            </div>
+          )}
+          {!interactive && lesson?.secoes?.map((s, i) => (
             <section key={i} className="idl-study-sec">
               <h4>
                 <span>{String(i + 1).padStart(2, '0')}</span> {s.titulo}
@@ -176,7 +226,7 @@ export default function Lesson({ topicId, onLocked, onBack, onChanged }) {
               <p className="idl-note">Ao concluir a aula, estas palavras entram na revisão espaçada.</p>
             </section>
           )}
-          {lesson?.dicas?.length > 0 && (
+          {!interactive && lesson?.dicas?.length > 0 && (
             <section className="idl-study-sec">
               <h4>Pegadinhas</h4>
               <ul className="idl-study-tips">{lesson.dicas.map((d, i) => <li key={i}>{d}</li>)}</ul>
