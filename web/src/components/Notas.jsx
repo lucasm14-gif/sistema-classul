@@ -1256,6 +1256,24 @@ function Lista({ config, onAbrir, onNova, refreshKey, onError }) {
 
   const mesKey = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 7);
   const mesAtual = resumo?.meses?.find((m) => m.mes === mesKey);
+  // Pacote do contador: o mês escolhido no filtro, ou o mês passado (o que fecha).
+  const mesPassado = (() => {
+    const [y, m] = mesKey.split('-').map(Number);
+    return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
+  })();
+  const mesZip = mes || mesPassado;
+  const nomeMes = (k) => new Date(`${k}-15T12:00:00Z`).toLocaleDateString('pt-BR', { month: 'short', year: 'numeric', timeZone: 'UTC' }).replace('.', '').replace(' de ', '/');
+  const [baixando, setBaixando] = useState(false);
+  const baixarMes = async () => {
+    setBaixando(true);
+    try {
+      abrirBlob(await nfeApi.mesZip(mesZip, ambiente), `NFe-Classul-${mesZip}${ambiente === '2' ? '-homologacao' : ''}.zip`);
+    } catch (err) {
+      onError(err.message, err);
+    } finally {
+      setBaixando(false);
+    }
+  };
   const pend = resumo?.pendencias || {};
   return (
     <div className="space-y-4">
@@ -1296,6 +1314,14 @@ function Lista({ config, onAbrir, onNova, refreshKey, onError }) {
           ))}
         </select>
         <input type="month" className={inputAuto} value={mes} onChange={(e) => setMes(e.target.value)} />
+        <button
+          className={btnGhost}
+          disabled={baixando}
+          onClick={baixarMes}
+          title={`ZIP com os XMLs, os DANFEs em PDF, os eventos e um resumo.csv das notas de ${nomeMes(mesZip)} — o pacote para o contador. Escolha outro mês no campo ao lado.`}
+        >
+          {baixando ? <LoaderCircle size={15} className="animate-spin" /> : <Download size={15} />} Baixar {nomeMes(mesZip)}
+        </button>
         <select className={inputAuto} value={ambiente} onChange={(e) => setAmbiente(e.target.value)}>
           <option value="1">Produção</option>
           <option value="2">Homologação</option>
