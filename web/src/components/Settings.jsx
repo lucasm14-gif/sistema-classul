@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { LoaderCircle, Save, Plug, Send, List, HardDrive, CheckCircle2, XCircle, Bot, Link2 } from 'lucide-react';
 import { api } from '../api';
 import HermesSettings from './HermesSettings';
+import MuseSettings from './MuseSettings';
 import { useToast } from './Toast';
 
 const label = 'block text-[10px] font-extrabold text-slate-400 uppercase tracking-widest mb-2';
@@ -313,6 +314,9 @@ export default function Settings({ onAuthError }) {
 
       {/* Hermes (bot na VPS) */}
       <HermesSettings onAuthError={onAuthError} />
+
+      {/* Muse (agente da Meta) */}
+      <MuseSettings onAuthError={onAuthError} />
 
       {/* Mensagens automáticas */}
       <section className="bg-white rounded-3xl shadow-sm border border-black/5 p-6 sm:p-7">

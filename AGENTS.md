@@ -65,6 +65,20 @@ Deploy: `vercel.json` → build `cd web && npm install && npm run build`, saída
   extensão exige subir a versão no `manifest.json`, e o Lucas recarrega manualmente.
 - Cores da marca: verde `#62bb46`, vermelho `#ee3b33`, amarelo `#ffd600`. Fonte Plus Jakarta Sans.
 
+## Acesso do Muse ao sistema em produção (API)
+
+O Muse tem chave própria (Configurações → *Muse (agente da Meta)*, com interruptor) e usa as
+mesmas ferramentas do Hermes, mandando `Authorization: Bearer <chave do Muse>`:
+
+- `GET  /api/hermes/ping`: confere se a chave vale (`"agente": "muse"`).
+- `GET  /api/hermes/tools?format=openai|anthropic`: catálogo de ferramentas.
+- `POST /api/hermes/call` com `{ "tool": "listar_pedidos", "args": {} }`: executa uma.
+- `GET  /api/hermes/arquivo?ref=...`: baixa um arquivo pela ref.
+
+Essas ferramentas mexem em **dados reais** (pedidos, clientes, WhatsApp para clientes). Use
+para operar o sistema quando o Lucas pedir, não para testar código. Tudo fica registrado com o
+prefixo `Muse ·`. Detalhes de cada ferramenta: `HERMES.md`.
+
 ## Rodar e testar
 
 Requisitos: Node 20+.

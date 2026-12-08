@@ -240,6 +240,9 @@ export const api = {
   hermesSaveConfig: (data) => request('/api/hermes/config', { method: 'PUT', body: JSON.stringify(data) }),
   hermesRotateToken: () => request('/api/hermes/rotate-token', { method: 'POST' }),
   hermesTest: () => request('/api/hermes/test', { method: 'POST' }),
+  museConfig: () => request('/api/muse/config'),
+  museSaveConfig: (data) => request('/api/muse/config', { method: 'PUT', body: JSON.stringify(data) }),
+  museRotateToken: () => request('/api/muse/rotate-token', { method: 'POST' }),
   hermesEvents: (limit = 40) => request(`/api/hermes/events?limit=${limit}`),
   // Conteúdo servido à extensão
   getExtensionConfig: () => request('/api/extension/config'),

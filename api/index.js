@@ -171,6 +171,16 @@ async function requireHermes(req, res) {
   const settings = await getSettings();
   const header = req.headers.authorization || '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : String(req.headers['x-hermes-token'] || '');
+  // Duas chaves dão acesso às mesmas ferramentas: a do Hermes e a do Muse (agente
+  // da Meta). Cada uma tem o próprio interruptor, e o registro diz quem chamou.
+  if (token && settings.muse_token && token === settings.muse_token) {
+    if (settings.muse_enabled !== '1') {
+      res.status(403).json({ ok: false, error: 'A conexão com o Muse está desligada nas configurações do sistema.' });
+      return null;
+    }
+    req.agente = 'muse';
+    return settings;
+  }
   if (!settings.hermes_token || token !== settings.hermes_token) {
     res.status(401).json({ ok: false, error: 'Chave do Hermes inválida ou ausente.' });
     return null;
@@ -179,15 +189,19 @@ async function requireHermes(req, res) {
     res.status(403).json({ ok: false, error: 'A conexão com o Hermes está desligada nas configurações do sistema.' });
     return null;
   }
+  req.agente = 'hermes';
   return settings;
 }
+
+// Registro de uma chamada que chegou: o que veio do Muse ganha o prefixo dele.
+const logEntrada = (req, name, data) => logHermes('entrada', req.agente === 'muse' ? `Muse · ${name}` : name, data);
 
 // Teste de vida: o Hermes chama para saber se a chave está valendo.
 app.get('/api/hermes/ping', async (req, res) => {
   try {
     const settings = await requireHermes(req, res);
     if (!settings) return;
-    res.json({ ok: true, sistema: 'Classul', ferramentas: TOOLS.length, pre_atendimento: settings.bot_engine === 'hermes' ? 'hermes' : 'off' });
+    res.json({ ok: true, sistema: 'Classul', agente: req.agente, ferramentas: TOOLS.length, pre_atendimento: settings.bot_engine === 'hermes' ? 'hermes' : 'off' });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
   }
@@ -217,10 +231,10 @@ app.post('/api/hermes/call', async (req, res) => {
     const privado = isPrivateTool(String(tool));
     try {
       const result = await runTool(String(tool), args || {});
-      await logHermes('entrada', tool, privado ? {} : { args, result });
+      await logEntrada(req, tool, privado ? {} : { args, result });
       res.json({ ok: true, tool, result });
     } catch (err) {
-      await logHermes('entrada', tool, privado ? { ok: false, error: 'área com PIN (detalhe omitido)' } : { args, ok: false, error: err.message });
+      await logEntrada(req, tool, privado ? { ok: false, error: 'área com PIN (detalhe omitido)' } : { args, ok: false, error: err.message });
       res.json({ ok: false, tool, error: err.message });
     }
   } catch (err) {
@@ -236,13 +250,13 @@ app.get('/api/hermes/arquivo', async (req, res) => {
     const ref = String(req.query.ref || '');
     try {
       const f = await resolverArquivo(ref);
-      await logHermes('entrada', 'arquivo', {});
+      await logEntrada(req, 'arquivo', {});
       res.setHeader('Content-Type', f.mime);
       res.setHeader('Content-Disposition', `attachment; filename="${f.nome.replace(/[^\w.\- ]/g, '_')}"`);
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.send(f.buffer);
     } catch (err) {
-      await logHermes('entrada', 'arquivo', { ok: false, error: 'arquivo não entregue (detalhe omitido)' });
+      await logEntrada(req, 'arquivo', { ok: false, error: 'arquivo não entregue (detalhe omitido)' });
       res.status(err.status || 404).json({ ok: false, error: err.message });
     }
   } catch (err) {
@@ -1973,6 +1987,35 @@ app.put('/api/hermes/config', h(async (req, res) => {
 app.post('/api/hermes/rotate-token', h(async (req, res) => {
   const token = crypto.randomBytes(24).toString('hex');
   await setSettings({ hermes_token: token });
+  res.json({ token });
+}));
+
+// ---------- Muse: chave própria para o agente da Meta ----------
+// Usa as mesmas rotas do Hermes (/api/hermes/ping, tools, call, arquivo).
+
+app.get('/api/muse/config', h(async (req, res) => {
+  const s = await getSettings();
+  res.json({
+    enabled: s.muse_enabled === '1',
+    token: s.muse_token || '',
+    endpoints: {
+      ping: `${baseUrl(req)}/api/hermes/ping`,
+      tools: `${baseUrl(req)}/api/hermes/tools`,
+      call: `${baseUrl(req)}/api/hermes/call`,
+      arquivo: `${baseUrl(req)}/api/hermes/arquivo?ref=`
+    }
+  });
+}));
+
+app.put('/api/muse/config', h(async (req, res) => {
+  const body = req.body || {};
+  if ('enabled' in body) await setSettings({ muse_enabled: body.enabled ? '1' : '0' });
+  res.json({ ok: true });
+}));
+
+app.post('/api/muse/rotate-token', h(async (req, res) => {
+  const token = crypto.randomBytes(24).toString('hex');
+  await setSettings({ muse_token: token });
   res.json({ token });
 }));
 
