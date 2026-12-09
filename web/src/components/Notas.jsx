@@ -190,7 +190,8 @@ function ClienteForm({ cliente, onSaved, onCancel, onError }) {
   const cepRef = useRef(null);
 
   // CEP → rua, bairro, cidade, UF e código IBGE. ViaCEP; se falhar, BrasilAPI.
-  const buscarCep = async (cep = f.cep, { forcar = false } = {}) => {
+  // manterEndereco: a rua/bairro já vieram de outra fonte (Receita) e o CEP só completa a cidade.
+  const buscarCep = async (cep = f.cep, { forcar = false, manterEndereco = false } = {}) => {
     const c = digits(cep);
     if (c.length !== 8 || (!forcar && consultados.current.cep === c)) return null;
     consultados.current.cep = c;
@@ -201,7 +202,7 @@ function ClienteForm({ cliente, onSaved, onCancel, onError }) {
         const b = await fetch(`https://brasilapi.com.br/api/cep/v2/${c}`).then((x) => (x.ok ? x.json() : null)).catch(() => null);
         r = b && { logradouro: b.street, bairro: b.neighborhood, localidade: b.city, uf: b.state, ibge: '' };
       }
-      if (!r) throw new Error('CEP não encontrado. Confira os números.');
+      if (!r?.localidade) throw new Error('CEP não encontrado. Confira os números.');
       let ibge = r.ibge;
       if (!ibge && r.localidade) {
         // BrasilAPI não traz o IBGE no CEP: busca pela cidade.
@@ -212,8 +213,9 @@ function ClienteForm({ cliente, onSaved, onCancel, onError }) {
       setF((p) => ({
         ...p,
         cep: c.replace(/^(\d{5})(\d{3})$/, '$1-$2'),
-        logradouro: p.logradouro || r.logradouro || '',
-        bairro: p.bairro || r.bairro || '',
+        // CEP novo traz a rua e o bairro dele; se o CEP for geral da cidade (sem rua), mantém o digitado.
+        logradouro: manterEndereco ? p.logradouro || r.logradouro || '' : r.logradouro || p.logradouro,
+        bairro: manterEndereco ? p.bairro || r.bairro || '' : r.bairro || p.bairro,
         municipio: r.localidade || p.municipio,
         cod_municipio: ibge ? String(ibge) : p.cod_municipio,
         uf: r.uf || p.uf
@@ -228,6 +230,7 @@ function ClienteForm({ cliente, onSaved, onCancel, onError }) {
       }
       return r.uf;
     } catch (err) {
+      consultados.current.cep = ''; // deixa tentar de novo com o mesmo CEP
       onError(err.message);
       return null;
     } finally {
@@ -332,7 +335,7 @@ function ClienteForm({ cliente, onSaved, onCancel, onError }) {
         contribuinte: p.ie || dados.ie ? 1 : dados.ieConsultada ? 0 : p.contribuinte
       }));
       if (dados.cep) consultados.current.cep = digits(dados.cep);
-      if (!dados.ibge && dados.cep) await buscarCep(dados.cep, { forcar: true });
+      if (!dados.ibge && dados.cep) await buscarCep(dados.cep, { forcar: true, manterEndereco: true });
       if (dados.ie) avisos.push(`Inscrição estadual ${dados.ie} encontrada (${dados.uf}) — marcado como contribuinte de ICMS.`);
       else if (dados.ieConsultada) avisos.push(`Sem inscrição estadual ativa em ${dados.uf}: fica como não contribuinte.`);
       setAviso(avisos.join(' ') || 'Dados preenchidos pela Receita. Confira.');
@@ -372,6 +375,7 @@ function ClienteForm({ cliente, onSaved, onCancel, onError }) {
   const trocarTipo = (t) => {
     setTipo(t);
     setAviso('');
+    consultados.current = { cnpj: '', cep: '' };
     // Cadastro novo: troca de tipo recomeça (os dados da empresa não servem para a pessoa física).
     setF((p) => (cliente?.id ? { ...p, documento: '', ie: '', contribuinte: 0 } : { ...clienteVazio }));
   };
