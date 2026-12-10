@@ -22,18 +22,18 @@ const btnDanger = `${btn} bg-flame-600 hover:bg-flame-700 text-white`;
 const card = 'bg-white rounded-3xl border border-black/5 shadow-sm';
 const inputAuto = input.replace('w-full ', 'w-auto ');
 
-const brl = (n) => (Number(n) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-const digits = (s) => String(s ?? '').replace(/\D/g, '');
-const fmtDoc = (d) => {
+export const brl = (n) => (Number(n) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+export const digits = (s) => String(s ?? '').replace(/\D/g, '');
+export const fmtDoc = (d) => {
   const s = digits(d);
   if (s.length === 14) return s.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5');
   if (s.length === 11) return s.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4');
   return d || '';
 };
-const fmtData = (iso) =>
+export const fmtData = (iso) =>
   iso ? new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
 const fmtChave = (c) => String(c || '').replace(/(\d{4})(?=\d)/g, '$1 ');
-const num = (v) => {
+export const num = (v) => {
   if (typeof v === 'number') return v;
   const s = String(v ?? '').trim();
   if (!s) return 0;
@@ -50,7 +50,7 @@ const SITUACAO = {
   inutilizada: { txt: 'Inutilizada', cls: 'bg-slate-200 text-slate-500', Icon: Ban }
 };
 
-function Badge({ situacao }) {
+export function Badge({ situacao }) {
   const s = SITUACAO[situacao] || { txt: situacao, cls: 'bg-slate-100 text-slate-500', Icon: FileText };
   return (
     <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-extrabold ${s.cls}`}>
@@ -80,7 +80,7 @@ function Modal({ title, onClose, children, wide }) {
 }
 
 // Baixa um Blob com nome, ou mostra numa janela já aberta no clique (sem bloqueio de pop-up).
-function abrirBlob(blob, nome, janela) {
+export function abrirBlob(blob, nome, janela) {
   const url = URL.createObjectURL(blob);
   if (janela) {
     janela.location.href = url;
@@ -97,7 +97,7 @@ function abrirBlob(blob, nome, janela) {
 
 /* ------------------------------------------------------------------ PIN */
 
-function PinScreen({ mode, onDone, toast }) {
+export function PinScreen({ mode, onDone, toast }) {
   const creating = mode === 'create';
   const [pin, setPin] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -170,7 +170,7 @@ const SITUACAO_IE = [
   [2, 'Isento de inscrição estadual']
 ];
 
-function ClienteForm({ cliente, onSaved, onCancel, onError }) {
+export function ClienteForm({ cliente, onSaved, onCancel, onError }) {
   const inicial = { ...clienteVazio, ...(cliente || {}) };
   const [f, setF] = useState(inicial);
   const [tipo, setTipo] = useState(digits(inicial.documento).length === 11 ? 'pf' : 'pj');
@@ -523,8 +523,8 @@ function ClienteForm({ cliente, onSaved, onCancel, onError }) {
         <label className={label}>E-mail</label>
         <input className={inputEmail} value={f.email || ''} onChange={set('email')} type="email" placeholder="opcional" />
       </div>
-      <div className="col-span-6 flex justify-between items-center gap-2 mt-2">
-        <span className="text-[11px] text-slate-400">Enter passa para o próximo campo.</span>
+      <div className="rodape-form col-span-6 flex justify-between items-center gap-2 mt-2">
+        <span className="hidden sm:inline text-[11px] text-slate-400">Enter passa para o próximo campo.</span>
         <div className="flex gap-2">
           {onCancel && <button type="button" className={btnGhost} onClick={onCancel}>Cancelar</button>}
           <button type="button" data-enter className={`${btnPrimary} focus:ring-4 focus:ring-brand-500/40 outline-none`} onClick={save} disabled={busy === 'save'}>
@@ -1033,7 +1033,7 @@ function Emitir({ config, inicial, onEmitida, onError, toast }) {
 
 /* ------------------------------------------------------------------ Detalhe da nota */
 
-function NotaModal({ id, onClose, onChanged, onCorrigir, onCopiar, onError, toast }) {
+export function NotaModal({ id, onClose, onChanged, onCorrigir, onCopiar, onError, toast }) {
   const [nota, setNota] = useState(null);
   const [acao, setAcao] = useState('');
   const [texto, setTexto] = useState('');
@@ -1369,7 +1369,7 @@ function Lista({ config, onAbrir, onNova, refreshKey, onError }) {
 
 /* ------------------------------------------------------------------ Cadastros */
 
-function Clientes({ onError }) {
+export function Clientes({ onError }) {
   const [busca, setBusca] = useState('');
   const [lista, setLista] = useState(null);
   const [editando, setEditando] = useState(undefined);
@@ -1419,7 +1419,7 @@ function Clientes({ onError }) {
 
 const produtoVazio = { codigo: '', descricao: '', ncm: '', cfop_dentro: '5101', cfop_fora: '6101', unidade: 'UND', valor: '', cest: '', origem: '0', csosn: '102', aliq_tributos: '', ativo: 1 };
 
-function ProdutoForm({ produto, onSaved, onCancel, onError }) {
+export function ProdutoForm({ produto, onSaved, onCancel, onError }) {
   const [f, setF] = useState(() => ({
     ...produtoVazio,
     ...(produto || {}),
@@ -1517,8 +1517,8 @@ function ProdutoForm({ produto, onSaved, onCancel, onError }) {
       <label className="col-span-3 sm:col-span-2 flex items-center gap-2 text-sm font-semibold text-slate-600 mt-5">
         <input type="checkbox" checked={Boolean(f.ativo)} onChange={set('ativo')} /> Ativo (aparece na emissão)
       </label>
-      <div className="col-span-6 flex justify-between items-center gap-2 mt-2">
-        <span className="text-[11px] text-slate-400">Enter passa para o próximo campo.</span>
+      <div className="rodape-form col-span-6 flex justify-between items-center gap-2 mt-2">
+        <span className="hidden sm:inline text-[11px] text-slate-400">Enter passa para o próximo campo.</span>
         <div className="flex gap-2">
           <button type="button" className={btnGhost} onClick={onCancel}>Cancelar</button>
           <button type="button" data-enter className={`${btnPrimary} focus:ring-4 focus:ring-brand-500/40 outline-none`} onClick={save} disabled={busy}>
@@ -1530,7 +1530,7 @@ function ProdutoForm({ produto, onSaved, onCancel, onError }) {
   );
 }
 
-function Produtos({ onError }) {
+export function Produtos({ onError }) {
   const [lista, setLista] = useState(null);
   const [busca, setBusca] = useState('');
   const visiveis = useMemo(() => (lista ? (busca ? buscarProdutos(lista, busca, 200) : lista) : []), [lista, busca]);
@@ -1553,20 +1553,20 @@ function Produtos({ onError }) {
         <table className="w-full text-sm">
           <thead>
             <tr className="text-left text-[10px] font-extrabold uppercase tracking-widest text-slate-400 border-b border-black/5">
-              <th className="px-4 py-3">Código</th><th className="px-4 py-3">Descrição</th><th className="px-4 py-3">NCM</th><th className="px-4 py-3">CFOP</th><th className="px-4 py-3 text-right">Preço</th>
+              <th className="max-sm:hidden px-4 py-3">Código</th><th className="px-4 py-3">Descrição</th><th className="max-sm:hidden px-4 py-3">NCM</th><th className="max-sm:hidden px-4 py-3">CFOP</th><th className="px-4 py-3 text-right">Preço</th>
             </tr>
           </thead>
           <tbody>
             {visiveis.map((p) => (
               <tr key={p.id} onClick={() => setEditando(p)} className={`border-b border-black/5 last:border-0 hover:bg-brand-50/50 cursor-pointer ${p.ativo ? '' : 'opacity-40'}`}>
-                <td className="px-4 py-2.5 font-mono text-xs">{p.codigo}</td>
+                <td className="max-sm:hidden px-4 py-2.5 font-mono text-xs">{p.codigo}</td>
                 <td className="px-4 py-2.5 font-semibold text-brand-950">
                   {p.descricao}
                   {p.uso > 0 && <span className="ml-2 text-[10px] font-bold text-slate-400">saiu {p.uso}×</span>}
                 </td>
-                <td className="px-4 py-2.5 font-mono text-xs">{p.ncm}</td>
-                <td className="px-4 py-2.5 font-mono text-xs">{p.cfop_dentro}/{p.cfop_fora}</td>
-                <td className="px-4 py-2.5 text-right">{brl(p.valor)}</td>
+                <td className="max-sm:hidden px-4 py-2.5 font-mono text-xs">{p.ncm}</td>
+                <td className="max-sm:hidden px-4 py-2.5 font-mono text-xs">{p.cfop_dentro}/{p.cfop_fora}</td>
+                <td className="px-4 py-2.5 text-right whitespace-nowrap">{brl(p.valor)}</td>
               </tr>
             ))}
           </tbody>
@@ -1658,7 +1658,7 @@ function LogoConfig({ config, onSaved, onError, toast }) {
 
 /* ------------------------------------------------------------------ Configurar */
 
-function Configurar({ config, onSaved, onError, toast }) {
+export function Configurar({ config, onSaved, onError, toast }) {
   const [busy, setBusy] = useState('');
   const [senha, setSenha] = useState('');
   const fileRef = useRef(null);
@@ -1734,7 +1734,7 @@ function Configurar({ config, onSaved, onError, toast }) {
   const vence = c ? Math.ceil((new Date(c.valido_ate) - Date.now()) / 864e5) : null;
 
   return (
-    <div className="grid lg:grid-cols-2 gap-4 max-w-5xl">
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 max-w-5xl">
       <section className={`${card} p-5 space-y-3`}>
         <h3 className="font-extrabold text-brand-950 flex items-center gap-2"><KeyRound size={17} /> Certificado digital A1</h3>
         {c ? (
@@ -1876,14 +1876,11 @@ const SUBTABS = [
   { id: 'config', label: 'Configurar', Icon: Settings2 }
 ];
 
-export default function Notas({ onAuthError }) {
+// Porta de entrada das notas (PIN + configuração), igual no computador e no celular.
+export function useAcessoNotas(onAuthError) {
   const toast = useToast();
   const [gate, setGate] = useState('loading'); // loading | create | unlock | open
   const [config, setConfig] = useState(null);
-  const [sub, setSub] = useState('notas');
-  const [aberta, setAberta] = useState(null);
-  const [inicial, setInicial] = useState(null);
-  const [refreshKey, setRefreshKey] = useState(0);
 
   const onError = useCallback(
     (msg, err) => {
@@ -1915,6 +1912,16 @@ export default function Notas({ onAuthError }) {
       nfeApi.status().then((s) => setGate(s.has_pin ? 'unlock' : 'create')).catch((e) => onError(e.message, e));
     } else loadConfig();
   }, [loadConfig, onError]);
+
+  return { gate, config, loadConfig, onError, toast };
+}
+
+export default function Notas({ onAuthError }) {
+  const { gate, config, loadConfig, onError, toast } = useAcessoNotas(onAuthError);
+  const [sub, setSub] = useState('notas');
+  const [aberta, setAberta] = useState(null);
+  const [inicial, setInicial] = useState(null);
+  const [refreshKey, setRefreshKey] = useState(0);
 
   const refresh = useCallback(() => {
     setRefreshKey((k) => k + 1);

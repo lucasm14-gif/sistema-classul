@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Lock, LoaderCircle, ArrowRight } from 'lucide-react';
 import { setToken } from './../api';
 
-export default function Login({ onSuccess }) {
+export default function Login({ onSuccess, notas = false }) {
   const [value, setValue] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -42,8 +42,8 @@ export default function Login({ onSuccess }) {
         >
           <div className="mb-9">
             <div className="flex items-center justify-between mb-10">
-              <img src="/logo.png" alt="Classul" className="w-12 h-12 object-contain" />
-              <span className="font-mono text-[11px] uppercase text-slate-400">Gestão de pedidos</span>
+              <img src={notas ? '/notas-180.png' : '/logo.png'} alt={notas ? 'Notas' : 'Classul'} className="w-12 h-12 object-contain rounded-xl" />
+              <span className="font-mono text-[11px] uppercase text-slate-400">{notas ? 'Notas fiscais' : 'Gestão de pedidos'}</span>
             </div>
             <h1 className="text-[2.6rem] leading-[1] font-medium tracking-[-0.045em] text-brand-950">
               Bem-vindo
@@ -86,9 +86,11 @@ export default function Login({ onSuccess }) {
             )}
           </button>
         </form>
-        <p className="text-center text-xs text-slate-400 mt-6 font-medium">
-          classul.com.br · placas e brindes
-        </p>
+        {!notas && (
+          <p className="text-center text-xs text-slate-400 mt-6 font-medium">
+            classul.com.br · placas e brindes
+          </p>
+        )}
       </div>
     </div>
   );

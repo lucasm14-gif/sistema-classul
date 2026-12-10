@@ -6,6 +6,7 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   build: {
     rollupOptions: {
+      input: ['index.html', 'notas/index.html'],
       output: {
         // Bibliotecas mudam pouco: num arquivo só delas, o navegador reaproveita o cache
         // a cada deploy. Os ícones juntos evitam dezenas de arquivinhos de 200 bytes.

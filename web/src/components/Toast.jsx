@@ -25,7 +25,7 @@ export function ToastProvider({ children }) {
   return (
     <ToastContext.Provider value={push}>
       {children}
-      <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm">
+      <div className="avisos fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm">
         {toasts.map(({ id, message, type }) => {
           const { bg, Icon } = STYLES[type] || STYLES.info;
           return (

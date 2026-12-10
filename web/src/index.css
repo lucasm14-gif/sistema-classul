@@ -553,3 +553,41 @@ select:focus-visible {
   --viz-comparacao: #77777c;
   --viz-superficie: #151517;
 }
+
+/* ------------------------------ Notas no celular ---------------------------- */
+
+/* 16px: abaixo disso o iPhone dá zoom sozinho ao tocar no campo. */
+.notas-cel-aberto :is(input, select, textarea) {
+  font-size: 16px;
+}
+.notas-cel {
+  -webkit-tap-highlight-color: transparent;
+  overflow-x: clip;
+}
+.notas-cel :is(input, select, textarea, section) {
+  min-width: 0;
+  max-width: 100%;
+}
+/* Avisos abaixo do topo, para não cobrir o botão de emitir. */
+.notas-cel-aberto .avisos {
+  top: calc(4rem + env(safe-area-inset-top));
+  bottom: auto;
+  left: 0.75rem;
+  right: 0.75rem;
+  max-width: none;
+}
+
+/* O botão de salvar do cadastro fica sempre à vista. */
+.notas-cel .rodape-form {
+  position: sticky;
+  bottom: -1rem;
+  margin: 0 -1rem -1rem;
+  padding: 0.75rem 1rem calc(0.75rem + env(safe-area-inset-bottom));
+  background: var(--surface);
+  border-radius: 0 0 1.75rem 1.75rem;
+}
+.notas-cel .rodape-form > div,
+.notas-cel .rodape-form button[data-enter] {
+  flex: 1;
+  min-height: 3.25rem;
+}

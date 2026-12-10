@@ -45,6 +45,20 @@ const LOADERS = {
 };
 const PAGES = Object.fromEntries(Object.entries(LOADERS).map(([id, load]) => [id, lazy(load)]));
 const Ideal = PAGES.ideal;
+const NotasCelular = lazy(() => import('./components/NotasCelular'));
+
+// No celular, a aba Notas vira um app de tela cheia (o mesmo de /notas).
+const CELULAR = '(max-width: 767px), (pointer: coarse) and (max-height: 500px)';
+function useCelular() {
+  const [cel, setCel] = useState(() => window.matchMedia(CELULAR).matches);
+  useEffect(() => {
+    const m = window.matchMedia(CELULAR);
+    const f = () => setCel(m.matches);
+    m.addEventListener('change', f);
+    return () => m.removeEventListener('change', f);
+  }, []);
+  return cel;
+}
 
 // Adianta o download de uma aba (ao passar o mouse no menu, ou com o navegador ocioso).
 // Falha de rede aqui não importa: a aba tenta de novo quando for aberta.
@@ -84,6 +98,7 @@ export default function App() {
   const [tab, setTab] = useState('board');
   // Ideal (app do iPhone): não é uma aba — abre pelo sinal discreto do rodapé e cobre a tela.
   const [idealOpen, setIdealOpen] = useState(false);
+  const celular = useCelular();
   const [dark, setDark] = useState(() => isDark());
 
   const handleAuthError = useCallback((err) => {
@@ -121,6 +136,16 @@ export default function App() {
 
   if (!authed) {
     return <Login onSuccess={() => setAuthed(true)} />;
+  }
+
+  if (celular && tab === 'notas') {
+    return (
+      <ToastProvider>
+        <Suspense fallback={<PageLoading />}>
+          <NotasCelular onAuthError={handleAuthError} onSair={() => setTab('board')} />
+        </Suspense>
+      </ToastProvider>
+    );
   }
 
   const current = Math.max(0, TABS.findIndex((t) => t.id === tab));
