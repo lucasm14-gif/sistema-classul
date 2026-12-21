@@ -3,6 +3,7 @@ import { LoaderCircle, Save, Plug, Send, List, HardDrive, CheckCircle2, XCircle,
 import { api } from '../api';
 import HermesSettings from './HermesSettings';
 import MuseSettings from './MuseSettings';
+import AcessoEquipe from './AcessoEquipe';
 import { useToast } from './Toast';
 
 const label = 'block text-[10px] font-extrabold text-slate-400 uppercase tracking-widest mb-2';
@@ -125,8 +126,10 @@ export default function Settings({ onAuthError }) {
     <div className="p-4 sm:p-6 max-w-3xl mx-auto space-y-5 overflow-y-auto h-full animate-fade-up">
       <div>
         <h2 className="text-xl font-extrabold tracking-tight text-brand-950">Configurações</h2>
-        <p className="text-xs font-medium text-slate-400">Conexão com o WhatsApp e mensagens automáticas.</p>
+        <p className="text-xs font-medium text-slate-400">Acesso da equipe, conexão com o WhatsApp e mensagens automáticas.</p>
       </div>
+
+      <AcessoEquipe onAuthError={onAuthError} />
 
       {/* Evolution API */}
       <section className="bg-white rounded-3xl shadow-sm border border-black/5 p-6 sm:p-7">

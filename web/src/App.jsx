@@ -5,7 +5,7 @@ import Login from './components/Login';
 import { IdealMark } from './ideal/mark';
 import UserPicker from './components/UserPicker';
 import { ToastProvider } from './components/Toast';
-import { getToken, clearToken, AuthError } from './api';
+import { getToken, clearToken, sairDoSistema, AuthError } from './api';
 import { isDark, toggleTheme } from './theme';
 import { useCelular } from './useCelular';
 
@@ -214,7 +214,7 @@ export default function App() {
   }
 
   const sair = () => {
-    clearToken();
+    sairDoSistema();
     setAuthed(false);
   };
   const trocarTema = () => toggleTheme();

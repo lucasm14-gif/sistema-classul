@@ -51,6 +51,7 @@ import { PLATE_TOKEN, PlateError, savePlate, getPlateByToken, getPlateById, list
 import { CASE_COLORS, PLATE_SIZES, PRODUCT_TYPES } from '../lib/default-content.js';
 import { registerNfeRoutes, requireNfe } from '../lib/nfe/routes.js';
 import * as agentes from '../lib/agentes.js';
+import * as login from '../lib/login.js';
 import { ensureNfeSchema, listarProdutos } from '../lib/nfe/service.js';
 import { study } from '../lib/study.js';
 import * as studyHub from '../lib/studyHub.js';
@@ -416,17 +417,35 @@ app.use('/api/ideal/phone/study', async (req, res, next) => {
   }
 }, studyRouter);
 
+// Entrar com nome + PIN: devolve uma sessão só deste aparelho.
+app.post('/api/login', async (req, res) => {
+  try {
+    await ensureSchema();
+    res.json(await login.entrar({ ...req.body, aparelho: req.headers['user-agent'] }));
+  } catch (err) {
+    if (!err.status) console.error('login:', err);
+    res.status(err.status || 500).json({ error: err.status ? err.message : 'Não foi possível entrar agora.' });
+  }
+});
+
 app.use('/api', async (req, res, next) => {
   const header = req.headers.authorization || '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : null;
   if (!process.env.API_TOKEN) {
     return res.status(500).json({ error: 'API_TOKEN não configurado nas variáveis de ambiente do projeto.' });
   }
-  if (token !== process.env.API_TOKEN) {
+  req.mestre = login.ehSenhaGeral(token);
+  if (!req.mestre && !token?.startsWith('cls_')) {
     return res.status(401).json({ error: 'Token inválido ou ausente.' });
   }
   try {
     await ensureSchema();
+    if (!req.mestre) {
+      req.funcionario = await login.sessao(token);
+      if (!req.funcionario) return res.status(401).json({ error: 'Sessão encerrada. Entre de novo.' });
+      // quem entrou com PIN assina com o próprio nome, seja qual for o cabeçalho enviado
+      req.headers['x-classul-user'] = req.funcionario.nome;
+    }
     next();
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -447,7 +466,7 @@ function chatKey(param) {
 // Handler async com tratamento de erro centralizado.
 const h = (fn) => (req, res) =>
   Promise.resolve(fn(req, res)).catch((err) => {
-    if (!(err instanceof OrderError)) console.error(err);
+    if (!(err instanceof OrderError) && !(err instanceof login.LoginError)) console.error(err);
     if (!res.headersSent) res.status(err.status || 500).json({ error: err.message });
   });
 
@@ -921,11 +940,36 @@ app.get('/api/leads', h(async (req, res) => {
   });
 }));
 
-// ---------- Funcionários (perfil simples, sem senha) ----------
+// ---------- Funcionários e acesso ----------
+
+// Mexer no acesso dos outros exige a senha geral: ou a pessoa entrou com ela, ou a digita na hora.
+function exigirMestre(req) {
+  if (!req.mestre && !login.ehSenhaGeral(req.body?.senha)) throw new login.LoginError('Senha geral incorreta.', 403);
+}
+
+app.get('/api/login/eu', h(async (req, res) => {
+  res.json({ mestre: req.mestre, id: req.funcionario?.id || null, nome: req.funcionario?.nome || null });
+}));
+
+app.post('/api/login/sair', h(async (req, res) => {
+  if (req.funcionario) await login.sair(req.headers.authorization.slice(7));
+  res.json({ ok: true });
+}));
+
+app.put('/api/employees/:id/pin', h(async (req, res) => {
+  exigirMestre(req);
+  await login.definirPin(req.params.id, req.body?.pin);
+  res.json({ ok: true });
+}));
+
+app.delete('/api/employees/:id/pin', h(async (req, res) => {
+  exigirMestre(req);
+  await login.removerAcesso(req.params.id);
+  res.json({ ok: true });
+}));
 
 app.get('/api/employees', h(async (req, res) => {
-  const { rows } = await q('SELECT * FROM employees WHERE active = 1 ORDER BY name ASC');
-  res.json(rows);
+  res.json(await login.funcionarios());
 }));
 
 app.post('/api/employees', h(async (req, res) => {
@@ -933,17 +977,19 @@ app.post('/api/employees', h(async (req, res) => {
   if (!name) return res.status(400).json({ error: 'Informe o nome do funcionário.' });
   const color = req.body?.color || null;
   // reativa se já existir com o mesmo nome (case-insensitive)
-  const { rows: exist } = await q('SELECT * FROM employees WHERE LOWER(name) = LOWER($1) LIMIT 1', [name]);
+  const { rows: exist } = await q('SELECT id, name, color, active, created_at FROM employees WHERE LOWER(name) = LOWER($1) LIMIT 1', [name]);
   if (exist.length) {
     await q('UPDATE employees SET active = 1, color = COALESCE($2, color) WHERE id = $1', [exist[0].id, color]);
     return res.status(200).json({ ...exist[0], active: 1, color: color || exist[0].color });
   }
-  const { rows } = await q('INSERT INTO employees (name, color) VALUES ($1, $2) RETURNING *', [name, color]);
+  const { rows } = await q('INSERT INTO employees (name, color) VALUES ($1, $2) RETURNING id, name, color, active, created_at', [name, color]);
   res.status(201).json(rows[0]);
 }));
 
 app.delete('/api/employees/:id', h(async (req, res) => {
+  exigirMestre(req);
   await q('UPDATE employees SET active = 0 WHERE id = $1', [req.params.id]);
+  await login.removerAcesso(req.params.id);
   res.json({ ok: true });
 }));
 

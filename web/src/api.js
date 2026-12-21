@@ -11,6 +11,46 @@ export function setToken(token) {
 
 export function clearToken() {
   localStorage.removeItem(TOKEN_KEY);
+  // quem entrar depois não herda Finanças, Notas e Ideal já destravados
+  [NFE_TOKEN_KEY, FINANCE_TOKEN_KEY, IDEAL_TOKEN_KEY].forEach((k) => sessionStorage.removeItem(k));
+}
+
+// Entrou com nome + PIN (sessão) ou com a senha geral?
+export const entrouComPin = () => getToken().startsWith('cls_');
+
+// Nomes com PIN já vistos neste aparelho: a tela de login mostra para tocar.
+// Ficam só aqui; o servidor não revela a lista para quem não entrou.
+const NOMES_KEY = 'classul_login_nomes';
+export function nomesDoAparelho() {
+  try {
+    const nomes = JSON.parse(localStorage.getItem(NOMES_KEY));
+    return Array.isArray(nomes) ? nomes.filter((n) => typeof n === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+export const guardarNomes = (nomes) => localStorage.setItem(NOMES_KEY, JSON.stringify([...new Set(nomes)]));
+
+export async function entrarComPin(nome, pin) {
+  const res = await fetch('/api/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ nome, pin })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Não foi possível entrar agora.');
+  setToken(data.token);
+  setUser(data.nome);
+  guardarNomes([...nomesDoAparelho(), data.nome]);
+}
+
+export function sairDoSistema() {
+  if (entrouComPin()) {
+    // encerra a sessão no servidor sem segurar a tela
+    request('/api/login/sair', { method: 'POST' }).catch(() => {});
+    setUser('');
+  }
+  clearToken();
 }
 
 export function getUser() {
@@ -229,7 +269,9 @@ export const api = {
   saveSettings: (data) => request('/api/settings', { method: 'PUT', body: JSON.stringify(data) }),
   listEmployees: () => request('/api/employees'),
   createEmployee: (data) => request('/api/employees', { method: 'POST', body: JSON.stringify(data) }),
-  deleteEmployee: (id) => request(`/api/employees/${id}`, { method: 'DELETE' }),
+  deleteEmployee: (id, senha) => request(`/api/employees/${id}`, { method: 'DELETE', body: JSON.stringify({ senha }) }),
+  definirPin: (id, pin, senha) => request(`/api/employees/${id}/pin`, { method: 'PUT', body: JSON.stringify({ pin, senha }) }),
+  removerPin: (id, senha) => request(`/api/employees/${id}/pin`, { method: 'DELETE', body: JSON.stringify({ senha }) }),
   addComment: (orderId, body) =>
     request(`/api/orders/${orderId}/comments`, { method: 'POST', body: JSON.stringify({ body }) }),
   deleteComment: (id) => request(`/api/comments/${id}`, { method: 'DELETE' }),

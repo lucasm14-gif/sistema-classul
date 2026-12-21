@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { UserRound, Check, Plus, ChevronDown } from 'lucide-react';
 import { api } from '../api';
-import { getUser, setUser } from '../api';
+import { getUser, setUser, entrouComPin, guardarNomes } from '../api';
 
 // Tons de grafite: os avatares acompanham o visual monocromático.
 const AVATAR_COLORS = ['#111113', '#3a3a3e', '#5b5b60', '#26262a', '#77777c', '#48484d', '#8e8e93'];
@@ -24,7 +24,10 @@ export default function UserPicker({ onAuthError, compact = false, rail = false 
   const load = useCallback(() => {
     api
       .listEmployees()
-      .then(setEmployees)
+      .then((lista) => {
+        setEmployees(lista);
+        guardarNomes(lista.filter((e) => e.tem_pin).map((e) => e.name));
+      })
       .catch((err) => onAuthError?.(err));
   }, [onAuthError]);
 
@@ -88,7 +91,7 @@ export default function UserPicker({ onAuthError, compact = false, rail = false 
         {rail && (
           <span className="hidden xl:block min-w-0 text-left leading-tight">
             <span className="block text-[13px] font-bold text-brand-950 truncate">{current || 'Quem é você?'}</span>
-            <span className="block text-[10px] font-medium text-slate-400">trocar usuário</span>
+            <span className="block text-[10px] font-medium text-slate-400">{entrouComPin() ? 'entrou com PIN' : 'trocar usuário'}</span>
           </span>
         )}
         {!compact && !rail && (
@@ -101,7 +104,13 @@ export default function UserPicker({ onAuthError, compact = false, rail = false 
         )}
       </button>
 
-      {open && (
+      {open && entrouComPin() && (
+        <div className={`absolute ${compact || rail ? 'left-full bottom-0 ml-4' : 'right-0 mt-2'} w-60 bg-white rounded-2xl shadow-2xl border border-black/5 p-4 z-50 text-xs text-slate-600 leading-relaxed`}>
+          Tudo o que você faz fica registrado como <b className="font-bold text-brand-950">{current}</b>. Para trocar de pessoa, saia e entre com o outro nome.
+        </div>
+      )}
+
+      {open && !entrouComPin() && (
         <div className={`absolute ${compact || rail ? 'left-full bottom-0 ml-4' : 'right-0 mt-2'} w-60 bg-white rounded-2xl shadow-2xl border border-black/5 p-2 z-50 animate-fade-up`}>
           <p className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest px-2 py-1.5">
             Funcionário

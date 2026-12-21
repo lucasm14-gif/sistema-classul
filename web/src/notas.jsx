@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import Login from './components/Login';
 import NotasCelular from './components/NotasCelular';
 import { ToastProvider } from './components/Toast';
-import { AuthError, clearToken, getToken, setNfeToken } from './api';
+import { AuthError, clearToken, getToken, sairDoSistema } from './api';
 import './index.css';
 import { applyTheme, watchSystemTheme } from './theme';
 
@@ -14,17 +14,17 @@ watchSystemTheme();
 function App() {
   const [entrou, setEntrou] = useState(() => Boolean(getToken()));
   const sair = useCallback(() => {
-    clearToken();
-    setNfeToken('');
+    sairDoSistema();
     setEntrou(false);
   }, []);
   const onAuthError = useCallback(
     (err) => {
       if (!(err instanceof AuthError)) return false;
-      sair();
+      clearToken();
+      setEntrou(false);
       return true;
     },
-    [sair]
+    []
   );
   if (!entrou) return <Login notas onSuccess={() => setEntrou(true)} />;
   return (
