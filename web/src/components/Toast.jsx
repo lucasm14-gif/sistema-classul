@@ -25,7 +25,7 @@ export function ToastProvider({ children }) {
   return (
     <ToastContext.Provider value={push}>
       {children}
-      <div className="avisos fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm">
+      <div role="status" aria-live="polite" className="avisos fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm">
         {toasts.map(({ id, message, type }) => {
           const { bg, Icon } = STYLES[type] || STYLES.info;
           return (
@@ -37,6 +37,7 @@ export function ToastProvider({ children }) {
               <span className="whitespace-pre-line">{message}</span>
               <button
                 onClick={() => setToasts((prev) => prev.filter((t) => t.id !== id))}
+                aria-label="Fechar aviso"
                 className="ml-auto opacity-70 hover:opacity-100"
               >
                 <X size={16} />

@@ -1,8 +1,8 @@
 export const COLUMNS = [
-  { id: 'novo', title: 'Novo Pedido', color: 'bg-sky-500', badge: 'bg-sky-100 text-sky-700' },
-  { id: 'producao', title: 'Em Produção', color: 'bg-sun-400', badge: 'bg-sun-100 text-yellow-700' },
-  { id: 'pronto', title: 'Pronto', color: 'bg-brand-500', badge: 'bg-brand-100 text-brand-700', whatsapp: true },
-  { id: 'entregue', title: 'Enviado / Entregue', color: 'bg-slate-400', badge: 'bg-slate-200 text-slate-600', whatsapp: true }
+  { id: 'novo', title: 'Novo Pedido', curto: 'Novos', color: 'bg-sky-500', badge: 'bg-sky-100 text-sky-700' },
+  { id: 'producao', title: 'Em Produção', curto: 'Produção', color: 'bg-sun-400', badge: 'bg-sun-100 text-yellow-700' },
+  { id: 'pronto', title: 'Pronto', curto: 'Prontos', color: 'bg-brand-500', badge: 'bg-brand-100 text-brand-700', whatsapp: true },
+  { id: 'entregue', title: 'Enviado / Entregue', curto: 'Entregues', color: 'bg-slate-400', badge: 'bg-slate-200 text-slate-600', whatsapp: true }
 ];
 
 // Catálogo de produtos vendidos (espelha o site classul.com.br).

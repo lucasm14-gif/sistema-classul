@@ -17,6 +17,7 @@ import { COLUMNS, formatBRL, formatDateBR, parseBRL } from '../constants';
 import { useToast } from './Toast';
 import OrderModal from './OrderModal';
 import { openWhatsApp } from '../whatsapp';
+import { normalizar } from '../pedidos';
 
 const label = 'block text-[10px] font-extrabold text-slate-400 uppercase tracking-widest mb-2';
 const input =
@@ -37,7 +38,7 @@ function formatPhoneBR(phone) {
 
 const emptyForm = { name: '', phone: '', email: '', company: '', notes: '' };
 
-function ClientModal({ client, onClose, onSaved, onDeleted, onAuthError }) {
+export function ClientModal({ client, onClose, onSaved, onDeleted, onAuthError }) {
   const isNew = !client;
   const [form, setForm] = useState(client ? { ...emptyForm, ...client } : emptyForm);
   const [orders, setOrders] = useState(null);
@@ -99,11 +100,13 @@ function ClientModal({ client, onClose, onSaved, onDeleted, onAuthError }) {
 
   return createPortal(
     <div
-      className="fixed inset-0 bg-brand-950/60 backdrop-blur-sm z-40 flex items-center justify-center p-4"
-      onClick={onClose}
+      className="fixed inset-0 bg-brand-950/60 backdrop-blur-sm z-40 flex items-center justify-center p-2 sm:p-4"
+      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
       <div
-        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-label={isNew ? 'Novo cliente' : `Cliente ${client.name}`}
         className="bg-white rounded-[1.75rem] shadow-2xl w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden animate-fade-up"
       >
         <div className="px-6 py-5 flex items-center justify-between border-b border-black/5">
@@ -236,10 +239,14 @@ function ClientModal({ client, onClose, onSaved, onDeleted, onAuthError }) {
         <OrderModal
           order={orderModal}
           onClose={() => setOrderModal(null)}
-          onSaved={(saved) => {
+          onMoved={(resultado) => {
+            reloadOrders();
+            toast(`Pedido ${resultado.order.order_number} mudou de etapa.`, 'success');
+          }}
+          onSaved={(saved, novo) => {
             setOrderModal(null);
             reloadOrders();
-            toast(`Pedido ${saved.order_number} atualizado.`, 'success');
+            toast(`Pedido ${saved.order_number} ${novo ? 'criado' : 'atualizado'}.`, 'success');
           }}
           onDeleted={(o) => {
             setOrderModal(null);
@@ -283,13 +290,13 @@ export default function Clients({ onAuthError }) {
     load();
   }, [load]);
 
-  const term = search.trim().toLowerCase();
+  const term = normalizar(search);
   const filtered = term
     ? clients.filter(
         (c) =>
-          c.name.toLowerCase().includes(term) ||
+          normalizar(c.name).includes(term) ||
           (c.phone || '').includes(term.replace(/\D/g, '') || ' ') ||
-          (c.company || '').toLowerCase().includes(term)
+          normalizar(c.company).includes(term)
       )
     : clients;
 
@@ -359,7 +366,7 @@ export default function Clients({ onAuthError }) {
                   )}
                 </p>
               </div>
-              <span className="text-[11px] font-extrabold px-2.5 py-1 rounded-full bg-black/[0.04] text-slate-500">
+              <span className="hidden sm:inline text-[11px] font-extrabold px-2.5 py-1 rounded-full bg-black/[0.04] text-slate-500">
                 {client.orders_count} pedido{client.orders_count !== 1 ? 's' : ''}
               </span>
               {client.phone && (
@@ -374,7 +381,7 @@ export default function Clients({ onAuthError }) {
                   <MessageCircle size={16} />
                 </button>
               )}
-              <ChevronRight size={16} className="text-slate-300 group-hover:text-brand-500 group-hover:translate-x-0.5 transition-all" />
+              <ChevronRight size={16} className="hidden sm:block text-slate-300 group-hover:text-brand-500 group-hover:translate-x-0.5 transition-all" />
             </div>
           ))}
         </div>

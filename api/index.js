@@ -656,6 +656,7 @@ app.delete('/api/orders/:id', h(async (req, res) => {
   const order = await getOrder(req.params.id);
   if (!order) return res.status(404).json({ error: 'Pedido não encontrado.' });
   await q('DELETE FROM message_log WHERE order_id = $1', [order.id]);
+  await q('DELETE FROM order_comments WHERE order_id = $1', [order.id]);
   await q('DELETE FROM attachments WHERE order_id = $1', [order.id]);
   await q('DELETE FROM orders WHERE id = $1', [order.id]);
   res.json({ ok: true });

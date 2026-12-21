@@ -17,7 +17,9 @@ import {
   FileWarning,
   KeyRound,
   MessageSquare,
-  Package
+  Package,
+  Copy,
+  Printer
 } from 'lucide-react';
 import { api, getUser } from '../api';
 import {
@@ -28,8 +30,11 @@ import {
   CASE_PRODUCT,
   SIZED_PRODUCTS,
   COLUMNS,
-  PAYMENT_STATUSES
+  PAYMENT_STATUSES,
+  addDaysISO,
+  todayISO
 } from '../constants';
+import { imprimirFicha, somaDiasUteis } from '../pedidos';
 import { useToast } from './Toast';
 import { colorFor } from './UserPicker';
 
@@ -60,10 +65,53 @@ const emptyForm = {
   payment_status: 'pendente'
 };
 
-export default function OrderModal({ order, onClose, onSaved, onDeleted, onArchived, onAuthError }) {
+const paraEnviar = (form) => ({
+  customer_name: form.customer_name,
+  phone: form.phone,
+  description: form.description,
+  // Estojo avulso não tem placa: o tipo de produção não se aplica.
+  product_type: form.case_only ? null : form.product_type,
+  case_color: form.case_color,
+  product: form.product,
+  case_only: form.product === CASE_PRODUCT ? 1 : 0,
+  size: form.size,
+  value: form.value,
+  due_date: form.due_date,
+  pickup_time: form.pickup_time,
+  payment_status: form.payment_status || 'pendente'
+});
+
+// Só os campos que a pessoa mexeu: outro usuário (ou o bot) pode ter alterado o mesmo
+// pedido enquanto este estava aberto, e salvar tudo desfaria a mudança dele.
+const mudancas = (inicial, form) => {
+  const antes = paraEnviar(inicial);
+  return Object.fromEntries(Object.entries(paraEnviar(form)).filter(([k, v]) => (v || '') !== (antes[k] || '')));
+};
+
+const PRAZOS = [
+  ['Hoje', () => todayISO()],
+  ['Amanhã', () => addDaysISO(todayISO(), 1)],
+  ['3 dias úteis', () => somaDiasUteis(todayISO(), 3)],
+  ['5 dias úteis', () => somaDiasUteis(todayISO(), 5)]
+];
+
+// "Repetir" abre um pedido novo com os mesmos dados, sem data nem pagamento.
+export default function OrderModal(props) {
+  const [modelo, setModelo] = useState(null);
+  if (!modelo) return <PedidoAberto {...props} onRepetir={setModelo} />;
+  return <PedidoAberto key="copia" {...props} order={null} modelo={modelo} />;
+}
+
+function PedidoAberto({ order, modelo, onClose, onSaved, onMoved, onDeleted, onArchived, onAuthError, onRepetir }) {
   const isNew = !order;
   const toast = useToast();
-  const [form, setForm] = useState(order ? { ...emptyForm, ...order, phone: order.phone || '' } : emptyForm);
+  const [inicial] = useState(() => {
+    const base = Object.fromEntries(Object.entries(order || modelo || {}).filter(([, v]) => v !== null && v !== undefined));
+    return modelo ? { ...emptyForm, ...base, due_date: '', pickup_time: '', payment_status: 'pendente' } : { ...emptyForm, ...base };
+  });
+  const [form, setForm] = useState(inicial);
+  const [status, setStatus] = useState(order?.status);
+  const [movendo, setMovendo] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [messages, setMessages] = useState([]);
@@ -92,7 +140,7 @@ export default function OrderModal({ order, onClose, onSaved, onDeleted, onArchi
     const body = newComment.trim();
     if (!body) return;
     if (!getUser()) {
-      setError('Escolha seu nome no topo (canto superior direito) antes de comentar.');
+      setError('Escolha seu nome no menu antes de comentar.');
       return;
     }
     setPostingComment(true);
@@ -136,6 +184,41 @@ export default function OrderModal({ order, onClose, onSaved, onDeleted, onArchi
     }));
   };
 
+  const alterado = Object.keys(mudancas(inicial, form)).length > 0 || Boolean(newComment.trim());
+  const fechar = () => {
+    if (alterado && !confirm('Fechar sem salvar o que você digitou?')) return;
+    onClose();
+  };
+
+  // Esc fecha, Ctrl/⌘ + Enter salva. Sem lista de dependências: sempre a versão atual.
+  useEffect(() => {
+    const f = (e) => {
+      if (e.key === 'Escape') fechar();
+      else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !saving) save();
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', f);
+    return () => window.removeEventListener('keydown', f);
+  });
+
+  const mover = async (col) => {
+    if (col.id === status || movendo) return;
+    if (col.whatsapp && !confirm(`Mover para "${col.title}"?\n\nSe o aviso automático estiver ligado, o cliente recebe WhatsApp.`)) return;
+    setMovendo(col.id);
+    setError('');
+    try {
+      const resultado = await api.moveOrder(order.id, col.id);
+      setStatus(col.id);
+      if (onMoved) onMoved(resultado);
+      else toast(`Pedido ${order.order_number} movido para ${col.title}.`, 'success');
+    } catch (err) {
+      if (!onAuthError(err)) setError(err.message);
+    } finally {
+      setMovendo('');
+    }
+  };
+
   const save = async () => {
     if (!form.customer_name.trim()) {
       setError('Preencha o nome do cliente.');
@@ -143,23 +226,8 @@ export default function OrderModal({ order, onClose, onSaved, onDeleted, onArchi
     }
     setSaving(true);
     setError('');
-    const payload = {
-      customer_name: form.customer_name,
-      phone: form.phone,
-      description: form.description,
-      // Estojo avulso não tem placa: o tipo de produção não se aplica.
-      product_type: form.case_only ? null : form.product_type,
-      case_color: form.case_color,
-      product: form.product,
-      case_only: form.product === CASE_PRODUCT ? 1 : 0,
-      size: form.size,
-      value: form.value,
-      due_date: form.due_date,
-      pickup_time: form.pickup_time,
-      payment_status: form.payment_status || 'pendente'
-    };
     try {
-      const saved = isNew ? await api.createOrder(payload) : await api.updateOrder(order.id, payload);
+      const saved = isNew ? await api.createOrder(paraEnviar(form)) : await api.updateOrder(order.id, mudancas(inicial, form));
       onSaved(saved, isNew);
     } catch (err) {
       if (!onAuthError(err)) setError(err.message);
@@ -190,7 +258,7 @@ export default function OrderModal({ order, onClose, onSaved, onDeleted, onArchi
 
   const resend = async () => {
     try {
-      const { notification } = await api.notifyOrder(order.id, order.status);
+      const { notification } = await api.notifyOrder(order.id, status);
       if (notification?.sent) {
         toast(`WhatsApp reenviado para o cliente do pedido ${order.order_number} ✅`, 'success');
       } else {
@@ -249,8 +317,8 @@ export default function OrderModal({ order, onClose, onSaved, onDeleted, onArchi
     }
   };
 
-  const choice = (options, selected, onSelect, colorMap, cols = 3) => (
-    <div className={`grid gap-2 ${cols === 2 ? 'grid-cols-2' : 'grid-cols-3'}`}>
+  const choice = (options, selected, onSelect, colorMap, cols = 'grid-cols-3') => (
+    <div className={`grid gap-2 ${cols}`}>
       {options.map((opt) => (
         <button
           key={opt}
@@ -278,24 +346,22 @@ export default function OrderModal({ order, onClose, onSaved, onDeleted, onArchi
 
   return createPortal(
     <div
-      className="fixed inset-0 bg-brand-950/60 backdrop-blur-sm z-40 flex items-center justify-center p-4"
-      onClick={onClose}
+      className="fixed inset-0 bg-brand-950/60 backdrop-blur-sm z-40 flex items-center justify-center p-2 sm:p-4"
+      onMouseDown={(e) => e.target === e.currentTarget && fechar()}
     >
       <div
-        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-label={isNew ? 'Novo pedido' : `Pedido ${order.order_number}`}
         className="bg-white rounded-[1.75rem] shadow-2xl w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden animate-fade-up"
       >
-        <div className="px-6 py-5 flex items-center justify-between border-b border-black/5">
+        <div className="px-4 sm:px-6 py-4 flex items-center justify-between border-b border-black/5">
           <div className="flex items-center gap-3">
             <img src="/logo.png" alt="" className="w-9 h-9 object-contain" />
             <h2 className="font-extrabold tracking-tight text-brand-950">
               {isNew ? 'Novo Pedido' : `Pedido ${order.order_number}`}
-              {!isNew && (
-                <span className="ml-3 text-[11px] font-bold uppercase tracking-wide text-slate-400">
-                  {COLUMNS.find((c) => c.id === order.status)?.title}
-                  {order.archived ? ' · arquivado' : ''}
-                </span>
-              )}
+              {!isNew && Boolean(order.archived) && <span className="ml-2 text-xs font-medium text-slate-400">arquivado</span>}
+              {modelo && <span className="ml-2 text-xs font-medium text-slate-400">cópia do {modelo.order_number}</span>}
             </h2>
             {!isNew && order.pickup_code && (
               <button
@@ -311,14 +377,34 @@ export default function OrderModal({ order, onClose, onSaved, onDeleted, onArchi
             )}
           </div>
           <button
-            onClick={onClose}
+            onClick={fechar}
+            aria-label="Fechar"
             className="p-2 rounded-full text-slate-400 hover:text-brand-950 hover:bg-black/5 transition-colors"
           >
             <X size={19} />
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-6 bg-[#F7F8F3] grid grid-cols-2 gap-4">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-[#F7F8F3] grid grid-cols-2 gap-4">
+          {!isNew && !order.archived && (
+            <div className="col-span-2 grid grid-cols-4 gap-1 p-1 rounded-2xl bg-white border border-black/5" role="group" aria-label="Etapa do pedido">
+              {COLUMNS.map((col) => (
+                <button
+                  key={col.id}
+                  type="button"
+                  onClick={() => mover(col)}
+                  aria-pressed={status === col.id}
+                  disabled={Boolean(movendo)}
+                  className={`min-h-10 rounded-xl px-1 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${
+                    status === col.id ? 'bg-brand-600 text-white' : 'text-slate-600 hover:bg-brand-50'
+                  }`}
+                >
+                  {movendo === col.id ? <LoaderCircle size={13} className="animate-spin" /> : null}
+                  {col.id === 'novo' ? 'Novo' : col.id === 'pronto' ? 'Pronto' : col.id === 'entregue' ? 'Entregue' : 'Produção'}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="col-span-2 sm:col-span-1">
             <label className={label}>Nome do Cliente *</label>
             <input
@@ -343,6 +429,23 @@ export default function OrderModal({ order, onClose, onSaved, onDeleted, onArchi
           <div className="col-span-2 sm:col-span-1">
             <label className={label}>Data de Entrega</label>
             <input type="date" className={input} value={form.due_date || ''} onChange={set('due_date')} />
+            {isNew && (
+              <div className="mt-1.5 flex flex-wrap gap-1">
+                {PRAZOS.map(([nome, data]) => (
+                  <button
+                    key={nome}
+                    type="button"
+                    title={nome.includes('úteis') ? 'Conta de segunda a sexta, sem descontar feriados' : undefined}
+                    onClick={() => setForm((f) => ({ ...f, due_date: data() }))}
+                    className={`min-h-8 px-2.5 rounded-full text-[11px] font-bold transition-colors ${
+                      form.due_date === data() ? 'bg-brand-600 text-white' : 'bg-white border border-black/5 text-slate-600 hover:border-brand-300'
+                    }`}
+                  >
+                    {nome}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
           <div className="col-span-2 sm:col-span-1">
             <label className={label}>Retirada a partir das</label>
@@ -397,7 +500,7 @@ export default function OrderModal({ order, onClose, onSaved, onDeleted, onArchi
                   size: !v || SIZED_PRODUCTS.includes(v) ? f.size : ''
                 })),
               null,
-              2
+              'grid-cols-2 sm:grid-cols-3'
             )}
           </div>
 
@@ -469,7 +572,7 @@ export default function OrderModal({ order, onClose, onSaved, onDeleted, onArchi
                 <input ref={fileInputRef} type="file" className="hidden" onChange={uploadFile} />
               </div>
 
-              {order.status === 'entregue' && !hasInvoice && (
+              {status === 'entregue' && !hasInvoice && (
                 <div className="flex items-start gap-2.5 bg-sun-100 border border-sun-300/60 rounded-xl px-3.5 py-3 mb-2.5">
                   <FileWarning size={16} className="text-yellow-700 shrink-0 mt-0.5" />
                   <p className="text-xs font-bold text-yellow-800 leading-relaxed">
@@ -566,7 +669,7 @@ export default function OrderModal({ order, onClose, onSaved, onDeleted, onArchi
                   value={newComment}
                   onChange={(e) => setNewComment(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && postComment()}
-                  placeholder={getUser() ? `Comentar como ${getUser()}...` : 'Escolha seu nome no topo para comentar'}
+                  placeholder={getUser() ? `Comentar como ${getUser()}...` : 'Escolha seu nome no menu para comentar'}
                   className={`${input} flex-1`}
                 />
                 <button
@@ -624,7 +727,7 @@ export default function OrderModal({ order, onClose, onSaved, onDeleted, onArchi
                   ))}
                 </ul>
               )}
-              {(order.status === 'pronto' || order.status === 'entregue') && (
+              {(status === 'pronto' || status === 'entregue') && (
                 <button
                   onClick={resend}
                   className="mt-3 flex items-center gap-1.5 text-xs font-extrabold text-brand-700 hover:text-brand-900 transition-colors"
@@ -636,7 +739,7 @@ export default function OrderModal({ order, onClose, onSaved, onDeleted, onArchi
           )}
         </div>
 
-        <div className="px-6 py-4 border-t border-black/5 flex items-center gap-2 bg-white">
+        <div className="px-3 sm:px-6 py-3 sm:py-4 border-t border-black/5 flex flex-wrap items-center gap-0.5 sm:gap-2 bg-white">
           {!isNew && (
             <>
               <button
@@ -657,13 +760,32 @@ export default function OrderModal({ order, onClose, onSaved, onDeleted, onArchi
               >
                 {order.archived ? <RotateCcw size={16} /> : <Archive size={16} />}
               </button>
+              <button
+                onClick={() => imprimirFicha({ ...order, ...form })}
+                title="Imprimir ficha de produção"
+                aria-label="Imprimir ficha de produção"
+                className="p-2.5 rounded-full text-slate-500 hover:bg-black/5 hover:text-brand-950 transition-colors"
+              >
+                <Printer size={16} />
+              </button>
+              <button
+                onClick={() => {
+                  if (alterado && !confirm('Repetir sem salvar o que você digitou neste pedido?')) return;
+                  onRepetir({ ...order });
+                }}
+                title="Repetir pedido: abre um novo com os mesmos dados"
+                aria-label="Repetir pedido"
+                className="p-2.5 rounded-full text-slate-500 hover:bg-black/5 hover:text-brand-950 transition-colors"
+              >
+                <Copy size={16} />
+              </button>
             </>
           )}
           {error && <p className="text-sm font-semibold text-flame-600 ml-2">{error}</p>}
           <div className="ml-auto flex gap-2">
             <button
-              onClick={onClose}
-              className="px-5 py-2.5 rounded-full text-sm font-bold text-slate-500 hover:bg-black/5 transition-colors"
+              onClick={fechar}
+              className="hidden sm:block px-5 py-2.5 rounded-full text-sm font-bold text-slate-500 hover:bg-black/5 transition-colors"
             >
               Cancelar
             </button>

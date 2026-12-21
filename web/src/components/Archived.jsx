@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { RotateCcw, Trash2, ChevronRight } from 'lucide-react';
 import { api } from '../api';
+import { Search } from 'lucide-react';
+import { combina } from '../pedidos';
 import { formatBRL, formatDateBR, COLUMNS } from '../constants';
 import { useToast } from './Toast';
 import OrderModal from './OrderModal';
@@ -9,7 +11,9 @@ export default function Archived({ onAuthError }) {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [modal, setModal] = useState(null);
+  const [search, setSearch] = useState('');
   const toast = useToast();
+  const visiveis = orders.filter((o) => combina(o, search));
 
   const load = useCallback(async () => {
     try {
@@ -54,15 +58,27 @@ export default function Archived({ onAuthError }) {
           Fora do quadro, mas guardados no histórico. Clique num pedido para abrir tudo.
         </p>
       </div>
+      {orders.length > 0 && (
+        <div className="relative mb-4">
+          <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Buscar por cliente, número, telefone ou descrição"
+            aria-label="Buscar nos arquivados"
+            className="w-full bg-white border border-black/5 rounded-full pl-9 pr-4 py-2.5 text-sm font-medium outline-none transition-colors focus:border-brand-400 shadow-sm"
+          />
+        </div>
+      )}
       {loading ? (
         <p className="text-sm font-medium text-slate-400">Carregando…</p>
-      ) : orders.length === 0 ? (
+      ) : visiveis.length === 0 ? (
         <div className="text-center py-20 bg-black/[0.02] border border-dashed border-black/10 rounded-3xl">
-          <p className="text-sm font-bold text-slate-400">Nenhum pedido arquivado.</p>
+          <p className="text-sm font-bold text-slate-400">{orders.length ? 'Nenhum pedido encontrado.' : 'Nenhum pedido arquivado.'}</p>
         </div>
       ) : (
         <div className="bg-white rounded-3xl shadow-sm border border-black/5 divide-y divide-black/5 overflow-hidden">
-          {orders.map((order) => (
+          {visiveis.map((order) => (
             <div
               key={order.id}
               onClick={() => setModal(order)}
@@ -114,8 +130,12 @@ export default function Archived({ onAuthError }) {
         <OrderModal
           order={modal}
           onClose={() => setModal(null)}
-          onSaved={(saved) => {
+          onSaved={(saved, novo) => {
             setModal(null);
+            if (novo) {
+              toast(`Pedido ${saved.order_number} criado no quadro.`, 'success');
+              return;
+            }
             setOrders((prev) => prev.map((o) => (o.id === saved.id ? { ...o, ...saved } : o)));
             toast(`Pedido ${saved.order_number} atualizado.`, 'success');
           }}

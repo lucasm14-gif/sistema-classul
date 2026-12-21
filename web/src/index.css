@@ -44,8 +44,9 @@
   --color-slate-100: #f0f0ee;
   --color-slate-200: #e2e2df;
   --color-slate-300: #c6c6c2;
-  --color-slate-400: #979793;
-  --color-slate-500: #70706c;
+  /* 400 e 500 são os textos de apoio: contraste de leitura (4,5:1) sobre branco. */
+  --color-slate-400: #74746f;
+  --color-slate-500: #5d5d59;
   --color-slate-600: #4f4f4c;
   --color-slate-700: #38383a;
   --color-slate-800: #232325;
@@ -450,7 +451,7 @@ select:focus-visible {
     display: flex;
     align-items: center;
     gap: 0.8rem;
-    height: 2.6rem;
+    height: 2.25rem;
     border-radius: 999px;
     color: var(--color-slate-500);
     font-size: 0.82rem;
@@ -552,6 +553,40 @@ select:focus-visible {
   --viz-barra-forte: #ffffff;
   --viz-comparacao: #77777c;
   --viz-superficie: #151517;
+}
+
+/* ------------------------------ Celular ------------------------------------ */
+
+@media (max-width: 767px) {
+  /* 16px: abaixo disso o iPhone dá zoom sozinho ao tocar no campo. */
+  input:not([type='checkbox'], [type='radio'], [type='range']),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+  /* Avisos acima do menu de baixo. */
+  body:has(.barra-celular) .avisos {
+    left: 0.75rem;
+    right: 0.75rem;
+    bottom: 4.75rem;
+    max-width: none;
+  }
+}
+
+/* Rótulos minúsculos (9 e 10px) sobem um ponto em todas as telas. */
+.text-\[9px\] {
+  font-size: 10px;
+}
+.text-\[10px\] {
+  font-size: 11px;
+}
+
+/* A busca geral é um campo sem moldura: o foco já é o próprio painel. */
+input.busca-geral:focus-visible {
+  box-shadow: none;
+}
+:is(.dark, .ink) input.busca-geral {
+  background: transparent;
 }
 
 /* ------------------------------ Notas no celular ---------------------------- */
