@@ -205,9 +205,15 @@ function Escrever({ inicio, contas, onFechar, onEnviado, onAuthError }) {
           <input id="em-assunto" value={f.assunto} onChange={set('assunto')} className={campo} />
         </div>
         <textarea value={f.texto} onChange={set('texto')} autoFocus={Boolean(f.para)} aria-label="Mensagem" placeholder="Escreva a mensagem" className="flex-1 min-h-0 resize-none !bg-transparent px-5 sm:px-6 py-4 text-sm leading-relaxed text-brand-950 outline-none" />
-        {(conta?.assinatura || f.origem) && (
+        {conta?.assinatura && (
+          <div aria-label="Assinatura" className="mx-5 sm:mx-6 mb-2 flex items-center gap-4 border-t border-black/5 pt-3 max-h-40 overflow-y-auto">
+            <img src="/logo.png" alt="" className="w-20 h-12 object-cover shrink-0" />
+            <p className="whitespace-pre-line text-[11px] leading-snug text-slate-500">{conta.assinatura}</p>
+          </div>
+        )}
+        {f.origem && (
           <p className="px-5 sm:px-6 pb-2 text-xs text-slate-400">
-            {[conta?.assinatura && 'assinatura', f.origem && (f.origem.modo === 'encaminhar' ? 'mensagem original com os anexos' : 'mensagem original')].filter(Boolean).join(' e ').replace(/^./, (l) => l.toUpperCase())} {conta?.assinatura && f.origem ? 'vão' : 'vai'} junto no envio.
+            {f.origem.modo === 'encaminhar' ? 'A mensagem original e os anexos vão' : 'A mensagem original vai'} junto no envio.
           </p>
         )}
         {anexos.length > 0 && (
@@ -288,7 +294,8 @@ function Contas({ contas, onMudou, onFechar, onAuthError }) {
           </div>
           <div>
             <label htmlFor="ct-ass" className={rotulo}>Assinatura</label>
-            <textarea id="ct-ass" value={f.assinatura} onChange={(e) => setF({ ...f, assinatura: e.target.value })} rows={3} maxLength={1000} className={`${input} resize-y`} />
+            <textarea id="ct-ass" value={f.assinatura} onChange={(e) => setF({ ...f, assinatura: e.target.value })} rows={7} maxLength={1000} className={`${input} resize-y`} />
+            <p className="mt-1.5 text-xs text-slate-400">Vai no fim de todo e-mail, com a logo ao lado. Em branco, volta a assinatura padrão.</p>
           </div>
           <label className="flex items-center gap-2.5 text-sm font-medium text-brand-950">
             <input type="checkbox" checked={!f.oculta} onChange={(e) => setF({ ...f, oculta: !e.target.checked })} /> Mostrar esta caixa no sistema

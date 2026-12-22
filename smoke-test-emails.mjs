@@ -81,6 +81,7 @@ await login.definirPin(f.id, '482916');
 const pin = (await login.entrar({ nome: 'Teste', pin: '482916' })).token;
 confere('com PIN lê os e-mails', (await api('GET', `/${id}/mensagens?pasta=INBOX`, null, pin)).s === 200);
 confere('com PIN não muda a caixa sem a senha geral', (await api('PUT', `/contas/${id}`, { nome: 'x' }, pin)).s === 403);
+confere('assinatura padrão já vem pronta', cs.contas?.every((c) => c.assinatura.includes('Sisnando Leiria') && c.assinatura.includes('98927.4761')), cs);
 await api('PUT', `/contas/${id}`, { nome: 'Classul Vendas', assinatura: 'Equipe Classul' });
 confere('guarda nome e assinatura', (await api('GET', '/contas')).d.contas[1].assinatura === 'Equipe Classul');
 await api('PUT', '/contas/contato', { nome: 'Classul', oculta: true });
@@ -137,6 +138,9 @@ confere('remetente com nome', /From: Classul Vendas <vendas@classul.com.br>/.tes
 const enviados = (await api('GET', `/${id}/mensagens?pasta=Sent`)).d;
 const copia = (await api('GET', `/${id}/mensagens/${enviados.mensagens?.[0]?.uid}?pasta=Sent`)).d;
 confere('cópia em Enviados com texto, assinatura e citação', enviados.total === 1 && copia.html?.includes('&lt;10&gt;') && copia.html.includes('Equipe Classul') && copia.html.includes('João Conceição') && copia.html.includes('Olá, 10 placas'), copia);
+confere('assinatura com a logo embutida', r0.raw.includes('Content-Id: <logo-assinatura@classul.com.br>') || /Content-ID: <logo-assinatura@classul.com.br>/i.test(r0.raw));
+confere('imagem citada vai como anexo embutido, não como data:', /Content-ID: <citada1\./i.test(r0.raw) && !r0.raw.includes('data:image'));
+confere('a cópia mostra logo e imagem citada, sem virar anexo', copia.html?.split('data:image/png').length === 3 && copia.anexos.map((a) => a.nome).join() === 'orçamento.pdf', copia.anexos);
 confere('script do original não vai na citação', copia.html && !copia.html.includes('<script'));
 confere('original marcada como respondida', (await api('GET', `/${id}/mensagens?pasta=INBOX`)).d.mensagens[0].respondida);
 const enc = await api('POST', `/${id}/enviar`, { para: 'x@exemplo.com', assunto: 'Enc: teste', texto: 'veja', origem: { pasta: 'INBOX', uid, modo: 'encaminhar' } });
