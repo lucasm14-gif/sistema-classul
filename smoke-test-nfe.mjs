@@ -272,6 +272,32 @@ try {
   check('lista de notas', Array.isArray(r.body) && r.body.length >= 4 && !('xml' in r.body[0]));
   r = await call('GET', '/nfe/notas?q=stahl&situacao=autorizada');
   check('busca e filtro', r.body.every((n) => n.situacao === 'autorizada'));
+  {
+    const total = (await call('GET', '/nfe/notas?ambiente=2')).body;
+    const t2 = (await call('GET', '/nfe/notas/totais?ambiente=2')).body;
+    check('totais por situação batem com a lista', t2.qtd === total.length && t2.situacoes.autorizada.qtd === total.filter((n) => n.situacao === 'autorizada').length && Math.abs(t2.situacoes.autorizada.valor - total.filter((n) => n.situacao === 'autorizada').reduce((s, n) => s + n.valor_total, 0)) < 0.01, JSON.stringify(t2));
+    const at = (await call('GET', '/nfe/notas?situacao=atencao')).body;
+    check('filtro "precisam de atenção" traz só recusadas e sem resposta', at.every((n) => ['rejeitada', 'pendente', 'enviando'].includes(n.situacao)) && at.length === total.filter((n) => ['rejeitada', 'pendente', 'enviando'].includes(n.situacao)).length);
+    const acha = async (q) => (await call('GET', `/nfe/notas?q=${encodeURIComponent(q)}`)).body;
+    check('busca nota pelo CNPJ com pontuação', (await acha('89.488.316/0006-92')).length > 0);
+    check('busca nota por pedaço do CNPJ', (await acha('89488')).length > 0);
+    check('busca "nº 1" acha só a nota 1', (await acha('nº 1')).map((n) => n.numero).join() === '1');
+    await call('PUT', `/nfe/clientes/${cli.id}`, { ...clienteRS, nome_fantasia: 'Ferragens Portão' });
+    check('busca nota pelo nome fantasia, sem acento', (await acha('ferragens portao')).length > 0);
+    check('busca nota com palavras fora de ordem', (await acha('brasil stahl')).length > 0);
+    check('busca sem resultado não quebra', (await acha('zzz inexistente')).length === 0 && (await acha('...')).length === 0);
+    check('histórico do cliente filtra pelo documento', (await call('GET', '/nfe/notas?cliente=89488316000692')).body.every((n) => n.cliente_doc === '89488316000692'));
+    const det = (await call('GET', `/nfe/notas/${n1.id}`)).body;
+    check('detalhe da nota traz os itens e não o XML', det.itens.length > 0 && det.itens[0].descricao && !('xml' in det) && !('xml_proc' in det));
+    let pu = (await call('GET', '/nfe/numeros-pulados')).body;
+    check('faixa inutilizada não aparece como pulada', pu.serie === 2 && pu.faixas.length === 0, JSON.stringify(pu));
+    const prox = (await call('GET', '/nfe/config')).body.proximo_numero;
+    await call('PUT', '/nfe/config', { proximo_numero: prox + 2 });
+    pu = (await call('GET', '/nfe/numeros-pulados')).body;
+    check('números pulados são apontados', pu.faixas.length === 1 && pu.faixas[0].inicio === prox && pu.faixas[0].fim === prox + 1, JSON.stringify(pu));
+    await call('PUT', '/nfe/config', { proximo_numero: prox });
+    check('rotas novas pedem o PIN', (await call('GET', '/nfe/notas/totais', null, H)).status === 403 && (await call('GET', '/nfe/numeros-pulados', null, H)).status === 403);
+  }
   r = await call('GET', '/nfe/resumo');
   check('resumo por mês', Array.isArray(r.body.meses));
   r = await call('POST', '/nfe/consultar-chave', { chave: '43251018605962000130550010000041651360690350' });

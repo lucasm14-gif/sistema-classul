@@ -5,11 +5,11 @@ import {
   FileText, House, LoaderCircle, LogOut, Menu, MessageCircle, Minus, Package, PenLine, Plus, RefreshCw, RotateCcw,
   Search, Send, Settings2, Share2, Trash2, TrendingUp, TrendingDown, Users, X
 } from 'lucide-react';
-import { nfeApi, faturamentoApi } from '../api';
+import { nfeApi, faturamentoApi, envioIncerto } from '../api';
 import { buscarProdutos } from '../productSearch';
 import {
-  Badge, ClienteForm, Clientes, Configurar, NotaModal, PinScreen, ProdutoForm, Produtos,
-  abrirBlob, brl, digits, fmtData, fmtDoc, num, useAcessoNotas
+  Badge, ClienteForm, Clientes, Configurar, Explicacao, NotaModal, PinScreen, ProdutoForm, Produtos,
+  abrirBlob, brl, digits, fmtData, fmtDoc, guardarRascunho, lerRascunho, num, useAcessoNotas
 } from './Notas';
 
 // Notas fiscais no celular: só notas e faturamento, pensado para o polegar.
@@ -118,15 +118,6 @@ function Dinheiro({ value, onChange, falta, ...resto }) {
 }
 
 /* ------------------------------------------------------------------ Nova nota */
-
-const RASCUNHO = 'classul_nota_rascunho';
-const lerRascunho = () => {
-  try {
-    return JSON.parse(sessionStorage.getItem(RASCUNHO) || 'null');
-  } catch {
-    return null;
-  }
-};
 
 function EscolherCliente({ atual, onEscolher, onNovo, onError }) {
   const [busca, setBusca] = useState('');
@@ -374,8 +365,7 @@ function NovaNota({ config, inicial, interceptar, onSair, onPronta, onError, toa
   // Rascunho: o celular pode fechar a página quando a pessoa vai ao WhatsApp copiar um CNPJ.
   useEffect(() => {
     if (inicial || busy || incerto || enviando.current) return;
-    if (!cliente && !itens.length) sessionStorage.removeItem(RASCUNHO);
-    else sessionStorage.setItem(RASCUNHO, JSON.stringify({ passo, cliente, itens, pagamento: { tPag }, frete, inf_cpl: infCpl }));
+    guardarRascunho(cliente || itens.length ? { passo, cliente, itens, pagamento: { tPag }, frete, inf_cpl: infCpl } : null);
   }, [inicial, busy, incerto, passo, cliente, itens, tPag, frete, infCpl]);
 
   // Voltar do celular: fecha a telinha aberta, depois volta um passo, depois sai.
@@ -425,7 +415,7 @@ function NovaNota({ config, inicial, interceptar, onSair, onPronta, onError, toa
     enviando.current = true;
     setBusy(true);
     setErro('');
-    if (!inicial) sessionStorage.removeItem(RASCUNHO);
+    if (!inicial) guardarRascunho(null);
     try {
       const nota = await nfeApi.emitir({
         nota_id: corrigindo?.id || null,
@@ -439,7 +429,7 @@ function NovaNota({ config, inicial, interceptar, onSair, onPronta, onError, toa
     } catch (err) {
       // Internet caiu ou o servidor não respondeu: a nota PODE ter sido emitida. Nunca deixar
       // a pessoa tentar de novo às cegas, senão sai nota em dobro.
-      if (err instanceof TypeError || /^Erro 5\d\d$/.test(err.message)) setIncerto(true);
+      if (envioIncerto(err)) setIncerto(true);
       else {
         enviando.current = false;
         setErro(err.message);
@@ -710,7 +700,7 @@ function NotaAberta({ id, nova, onSair, onNova, onCorrigir, onCopiar, onMais, on
         <p className={`mt-1 text-3xl font-extrabold text-brand-950 ${nota.situacao === 'cancelada' ? 'line-through opacity-50' : ''}`}>{brl(nota.valor_total)}</p>
         <p className="mt-1 text-base text-slate-600">{nota.cliente_nome}</p>
         {nota.ambiente === 2 && <p className="mt-2 text-sm font-bold text-yellow-700">Teste, sem valor fiscal</p>}
-        {!ok && nota.motivo && <p className="mt-3 rounded-2xl bg-flame-50 text-flame-700 px-4 py-3 text-sm font-semibold text-left">{nota.motivo}</p>}
+        {['rejeitada', 'denegada'].includes(nota.situacao) && <div className="mt-3"><Explicacao nota={nota} /></div>}
       </div>
 
       <div className="space-y-3">
@@ -767,16 +757,17 @@ function Inicio({ onAbrir, onNova, temRascunho, versao, onError }) {
   const [resumo, setResumo] = useState(null);
   const [busca, setBusca] = useState('');
   const [limite, setLimite] = useState(40);
+  const [soAtencao, setSoAtencao] = useState(false);
   const pedido = useRef(0);
 
   useEffect(() => {
     const meu = ++pedido.current;
     const t = setTimeout(
-      () => nfeApi.notas({ q: busca, limit: limite }).then((l) => meu === pedido.current && setNotas(l)).catch((e) => onError(e.message, e)),
+      () => nfeApi.notas({ q: busca, limit: limite, situacao: soAtencao ? 'atencao' : '' }).then((l) => meu === pedido.current && setNotas(l)).catch((e) => onError(e.message, e)),
       busca ? 250 : 0
     );
     return () => clearTimeout(t);
-  }, [busca, limite, versao, onError]);
+  }, [busca, limite, soAtencao, versao, onError]);
   useEffect(() => {
     nfeApi.resumo().then(setResumo).catch(() => {});
   }, [versao]);
@@ -799,6 +790,10 @@ function Inicio({ onAbrir, onNova, temRascunho, versao, onError }) {
     return new Date(`${d}T12:00:00Z`).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
   };
   const atencao = ['pendente', 'enviando', 'rejeitada'].reduce((s, k) => s + (resumo?.pendencias?.[k] || 0), 0);
+  // Resolveu a última: volta sozinho para a lista completa.
+  useEffect(() => {
+    if (resumo && !atencao) setSoAtencao(false);
+  }, [resumo, atencao]);
 
   return (
     <div className="space-y-4 pb-4">
@@ -816,9 +811,11 @@ function Inicio({ onAbrir, onNova, temRascunho, versao, onError }) {
       </div>
 
       {atencao > 0 && (
-        <p className="rounded-2xl bg-sun-100 text-yellow-800 px-4 py-3 text-sm font-bold flex items-center gap-2.5">
-          <AlertTriangle size={18} className="shrink-0" /> {atencao === 1 ? '1 nota precisa' : `${atencao} notas precisam`} da sua atenção
-        </p>
+        <button onClick={() => setSoAtencao((v) => !v)} aria-pressed={soAtencao} className="w-full min-h-12 rounded-2xl bg-sun-100 text-yellow-800 px-4 py-3 text-sm font-bold flex items-center gap-2.5 text-left">
+          <AlertTriangle size={18} className="shrink-0" />
+          <span className="flex-1">{atencao === 1 ? '1 nota precisa' : `${atencao} notas precisam`} da sua atenção</span>
+          <span className="underline underline-offset-2">{soAtencao ? 'Ver todas' : 'Ver'}</span>
+        </button>
       )}
 
       <BuscaGrande value={busca} onChange={setBusca} placeholder="Buscar por cliente ou número" />

@@ -114,7 +114,7 @@ async function request(path, options = {}) {
   if (res.status === 403 && data.finance_locked) throw new FinanceLockError(data.error || 'Finanças bloqueadas');
   if (res.status === 403 && data.ideal_locked) throw new IdealLockError(data.error || 'Área bloqueada');
   if (res.status === 403 && data.nfe_locked) throw new NfeLockError(data.error || 'Notas bloqueadas');
-  if (!res.ok) throw new Error(data.error || `Erro ${res.status}`);
+  if (!res.ok) throw Object.assign(new Error(data.error || `Erro ${res.status}`), { status: res.status });
   return data;
 }
 
@@ -163,6 +163,10 @@ async function nfeBlob(path) {
 
 const json = (body) => JSON.stringify(body);
 
+// Sem resposta clara do servidor (internet caiu, erro 5xx): a nota PODE ter sido emitida.
+export const envioIncerto = (err) =>
+  !(err instanceof AuthError || err instanceof NfeLockError) && (!err.status || err.status >= 500);
+
 export const nfeApi = {
   status: () => request('/api/nfe/status'),
   setPin: (pin, currentPin) => request('/api/nfe/pin', { method: 'POST', body: json({ pin, current_pin: currentPin }) }),
@@ -182,7 +186,9 @@ export const nfeApi = {
   buscarIE: (cnpj, uf) => nfeRequest(`/api/nfe/buscar-ie?cnpj=${cnpj}&uf=${uf}`),
   ultimaDoCliente: (id) => nfeRequest(`/api/nfe/clientes/${id}/ultima`),
   copiaNota: (id) => nfeRequest(`/api/nfe/notas/${id}/copia`),
-  resumo: () => nfeRequest('/api/nfe/resumo'),
+  resumo: (ambiente) => nfeRequest(`/api/nfe/resumo${ambiente ? `?ambiente=${ambiente}` : ''}`),
+  totais: (params = {}) => nfeRequest(`/api/nfe/notas/totais?${new URLSearchParams(Object.entries(params).filter(([, v]) => v !== '' && v != null))}`),
+  numerosPulados: () => nfeRequest('/api/nfe/numeros-pulados'),
   notas: (params = {}) => {
     const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== '' && v != null)).toString();
     return nfeRequest(`/api/nfe/notas${qs ? `?${qs}` : ''}`);

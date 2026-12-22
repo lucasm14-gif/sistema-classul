@@ -3,9 +3,10 @@ import { createPortal } from 'react-dom';
 import {
   Lock, ShieldCheck, FileText, Plus, Search, X, LoaderCircle, Send, Download, FileDown, Ban, PenLine,
   RefreshCw, Users, Package, Settings2, CheckCircle2, AlertTriangle, Clock, Trash2, Upload, KeyRound,
-  Wifi, MessageCircle, Hash, FileSearch, Building2, User
+  Wifi, MessageCircle, Hash, FileSearch, Building2, User, Copy, Check
 } from 'lucide-react';
-import { nfeApi, NfeLockError, getNfeToken, setNfeToken } from '../api';
+import { nfeApi, NfeLockError, envioIncerto, getNfeToken, setNfeToken } from '../api';
+import { explicar, prazoCancelar } from '../nfeAjuda';
 import { useToast } from './Toast';
 import { buscarProdutos, useNavegacao, Realce } from '../productSearch';
 
@@ -40,6 +41,20 @@ export const num = (v) => {
   return Number(s.includes(',') ? s.replace(/\./g, '').replace(',', '.') : s) || 0;
 };
 
+const maiuscula = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+const paraTela = (v) => (typeof v === 'number' ? (v ? String(v).replace('.', ',') : '') : v || '');
+
+// Nota começada e não emitida: fica guardada nesta aba do navegador (computador e celular).
+const RASCUNHO = 'classul_nota_rascunho';
+export const lerRascunho = () => {
+  try {
+    return JSON.parse(sessionStorage.getItem(RASCUNHO) || 'null');
+  } catch {
+    return null;
+  }
+};
+export const guardarRascunho = (r) => (r ? sessionStorage.setItem(RASCUNHO, JSON.stringify(r)) : sessionStorage.removeItem(RASCUNHO));
+
 const SITUACAO = {
   autorizada: { txt: 'Autorizada', cls: 'bg-brand-100 text-brand-700', Icon: CheckCircle2 },
   cancelada: { txt: 'Cancelada', cls: 'bg-slate-200 text-slate-600', Icon: Ban },
@@ -59,16 +74,26 @@ export function Badge({ situacao }) {
   );
 }
 
-function Modal({ title, onClose, children, wide }) {
+// seguro: formulário — clicar fora não fecha, para não perder o que foi digitado.
+function Modal({ title, onClose, children, wide, seguro }) {
+  const fechar = useRef(onClose);
+  fechar.current = onClose;
+  useEffect(() => {
+    if (seguro) return undefined;
+    const f = (e) => e.key === 'Escape' && fechar.current();
+    window.addEventListener('keydown', f);
+    return () => window.removeEventListener('keydown', f);
+  }, [seguro]);
   return createPortal(
-    <div className="fixed inset-0 bg-brand-950/60 backdrop-blur-sm z-40 flex items-center justify-center p-4" onClick={onClose}>
+    <div className="fixed inset-0 bg-brand-950/60 backdrop-blur-sm z-40 flex items-center justify-center p-4" data-modal-nota onClick={seguro ? undefined : onClose}>
       <div
+        role="dialog" aria-modal="true" aria-label={title}
         onClick={(e) => e.stopPropagation()}
         className={`bg-white rounded-[1.75rem] shadow-2xl w-full ${wide ? 'max-w-3xl' : 'max-w-xl'} max-h-[92vh] flex flex-col overflow-hidden animate-fade-up`}
       >
         <div className="px-6 py-4 flex items-center justify-between border-b border-black/5">
           <h2 className="font-extrabold tracking-tight text-brand-950">{title}</h2>
-          <button onClick={onClose} className="p-2 rounded-full text-slate-400 hover:text-brand-950 hover:bg-black/5">
+          <button onClick={onClose} aria-label="Fechar" className="p-2 rounded-full text-slate-400 hover:text-brand-950 hover:bg-black/5">
             <X size={19} />
           </button>
         </div>
@@ -543,6 +568,7 @@ function ClientePicker({ value, onChange, onError }) {
   const [lista, setLista] = useState([]);
   const [aberto, setAberto] = useState(false);
   const [novo, setNovo] = useState(false);
+  const [editando, setEditando] = useState(false);
   const escolher = (c) => {
     onChange(c);
     setAberto(false);
@@ -577,9 +603,21 @@ function ClientePicker({ value, onChange, onError }) {
             {Number(value.contribuinte) === 1 ? ` · IE ${value.ie}` : Number(value.contribuinte) === 2 ? ' · isento de IE' : ''}
           </div>
         </div>
-        <button className="text-xs font-bold text-brand-700 hover:underline shrink-0" onClick={() => onChange(null)}>
-          trocar
-        </button>
+        <div className="flex gap-3 shrink-0">
+          <button className="text-xs font-bold text-brand-700 hover:underline" onClick={() => setEditando(true)}>editar cadastro</button>
+          <button className="text-xs font-bold text-brand-700 hover:underline" onClick={() => onChange(null)}>trocar</button>
+        </div>
+        {editando && (
+          <Modal title={value.nome} onClose={() => setEditando(false)} wide seguro>
+            <ClienteForm
+              cliente={value} onError={onError} onCancel={() => setEditando(false)}
+              onSaved={(c) => {
+                setEditando(false);
+                onChange(c);
+              }}
+            />
+          </Modal>
+        )}
       </div>
     );
   }
@@ -639,7 +677,7 @@ function ClientePicker({ value, onChange, onError }) {
         </div>
       )}
       {novo && (
-        <Modal title="Novo cliente" onClose={() => setNovo(false)} wide>
+        <Modal title="Novo cliente" onClose={() => setNovo(false)} wide seguro>
           <ClienteForm
             cliente={digits(busca).length >= 11 ? { documento: digits(busca) } : busca ? { nome: busca } : null}
             onCancel={() => setNovo(false)}
@@ -738,15 +776,99 @@ function ProdutoBusca({ produtos, onEscolher, onNovo, inputRef, onEnterVazio }) 
 
 /* ------------------------------------------------------------------ Emitir */
 
-// inicial: { tipo: 'corrigir' | 'copiar', nota?, cliente?, itens, pagamento, frete, inf_cpl }
-function Emitir({ config, inicial, onEmitida, onError, toast }) {
+// Motivo da SEFAZ traduzido, com o que fazer. O texto original fica embaixo.
+export function Explicacao({ nota }) {
+  const e = explicar(nota.c_stat, nota.motivo);
+  if (!nota.motivo && !e) return null;
+  return (
+    <div className="rounded-2xl bg-flame-50 text-flame-700 px-4 py-3 text-sm text-left">
+      {e && <p className="font-extrabold">{e.titulo}</p>}
+      {e && <p className="mt-0.5 font-medium">{e.fazer}</p>}
+      <p className={e ? 'mt-1.5 text-xs opacity-80' : 'font-semibold'}>{e ? 'SEFAZ: ' : ''}{nota.c_stat ? `${nota.c_stat} · ` : ''}{nota.motivo}</p>
+    </div>
+  );
+}
+
+function TabelaItens({ itens }) {
+  return (
+    <ul className="divide-y divide-black/5">
+      {itens.map((i, k) => (
+        <li key={k} className="py-2 flex items-start justify-between gap-4 text-sm">
+          <div className="min-w-0">
+            <div className="font-semibold text-brand-950">{i.descricao}</div>
+            <div className="text-xs text-slate-500">
+              {num(i.quantidade).toLocaleString('pt-BR')} × {brl(num(i.valor_unitario))}
+              {num(i.desconto) > 0 && ` − ${brl(num(i.desconto))} de desconto`}
+            </div>
+            {i.info_adicional && <div className="text-xs text-slate-500">{i.info_adicional}</div>}
+          </div>
+          <span className="font-bold text-brand-950 whitespace-nowrap tabular-nums">{brl(num(i.quantidade) * num(i.valor_unitario) - num(i.desconto))}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// Última olhada antes de mandar. O foco já está no botão: Enter emite.
+function Conferir({ config, cliente, itens, total, frete, pagamento, corrigindo, repetida, onVoltar, onEmitir }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    // Espera soltar o Enter que abriu esta tela, senão ele mesmo já emitiria.
+    const t = setTimeout(() => ref.current?.focus(), 250);
+    return () => clearTimeout(t);
+  }, []);
+  return (
+    <Modal title={corrigindo ? `Reenviar a nota nº ${corrigindo.numero}` : `Conferir a nota nº ${config.proximo_numero}`} onClose={onVoltar}>
+      <div className="space-y-4">
+        {repetida && (
+          <div className="rounded-2xl bg-sun-100 text-yellow-800 px-4 py-3 text-sm font-semibold flex gap-2.5">
+            <AlertTriangle size={17} className="shrink-0 mt-0.5" />
+            <span>Já saiu uma nota deste mesmo valor para este cliente: nº {repetida.numero}, em {fmtData(repetida.dh_emissao)}. Confira se não é a mesma venda.</span>
+          </div>
+        )}
+        <div className={`${card} p-5`}>
+          <div className="font-extrabold text-brand-950">{cliente.nome}</div>
+          <div className="text-sm text-slate-500">{fmtDoc(cliente.documento)} · {cliente.municipio} - {cliente.uf}</div>
+          <div className="mt-3 border-t border-black/5"><TabelaItens itens={itens} /></div>
+          <div className="border-t border-black/5 pt-3 flex items-end justify-between gap-3">
+            <div className="text-sm text-slate-500">
+              {pagamento}
+              {num(frete) > 0 && <div>Frete {brl(num(frete))}</div>}
+            </div>
+            <div className="text-2xl font-extrabold text-brand-950 tabular-nums">{brl(total)}</div>
+          </div>
+        </div>
+        <p className={`text-sm font-semibold ${config.ambiente === 1 ? 'text-slate-600' : 'text-yellow-700'}`}>
+          {config.ambiente === 1 ? 'Vale como nota fiscal de verdade. Depois de autorizada, só dá para cancelar em até 24 horas.' : 'Nota de teste (homologação), sem valor fiscal.'}
+        </p>
+        <div className="flex justify-end gap-2">
+          <button className={btnGhost} onClick={onVoltar}>Voltar e mudar</button>
+          <button ref={ref} className={`${btnPrimary} px-6 focus:ring-4 focus:ring-brand-500/40 outline-none`} onClick={onEmitir}>
+            <Send size={15} /> {corrigindo ? 'Reenviar' : 'Emitir'}
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+// inicial: { tipo: 'corrigir' | 'copiar' | 'cliente', nota?, cliente?, itens, pagamento, frete, inf_cpl }
+function Emitir({ config, inicial, onEmitida, onMudou, onVerNotas, onRecomecar, onError, toast }) {
+  const rascunho = useRef(inicial ? null : lerRascunho()).current;
+  const base = inicial || rascunho;
+  const [corrigindo, setCorrigindo] = useState(inicial?.tipo === 'corrigir' ? inicial.nota : null);
+  const [conferindo, setConferindo] = useState(false);
+  const [incerto, setIncerto] = useState(false);
+  const enviando = useRef(false);
   const [produtos, setProdutos] = useState([]);
-  const [cliente, setCliente] = useState(inicial?.cliente || null);
+  const [cliente, setCliente] = useState(base?.cliente || null);
   const [ultima, setUltima] = useState(null);
-  const [itens, setItens] = useState(() => (inicial?.itens || []).map((i, k) => ({ ...i, _k: `i${k}` })));
-  const [tPag, setTPag] = useState(inicial?.pagamento?.tPag || config.pagamento_padrao || '17');
-  const [frete, setFrete] = useState(inicial?.frete ? String(inicial.frete).replace('.', ',') : '');
-  const [infCpl, setInfCpl] = useState(inicial?.inf_cpl ?? config.inf_cpl ?? '');
+  const [itens, setItens] = useState(() =>
+    (base?.itens || []).map((i, k) => ({ ...i, _k: `i${k}`, valor_unitario: paraTela(i.valor_unitario), desconto: paraTela(i.desconto) }))
+  );
+  const [tPag, setTPag] = useState(base?.pagamento?.tPag || config.pagamento_padrao || '17');
+  const [frete, setFrete] = useState(paraTela(base?.frete));
+  const [infCpl, setInfCpl] = useState(base?.inf_cpl ?? config.inf_cpl ?? '');
   const [busy, setBusy] = useState(false);
   const [resultado, setResultado] = useState(null);
   const [novoProduto, setNovoProduto] = useState(null);
@@ -779,8 +901,6 @@ function Emitir({ config, inicial, onEmitida, onError, toast }) {
     e.preventDefault();
     focar(typeof alvo === 'function' ? alvo() : alvo);
   };
-  const corrigindo = inicial?.tipo === 'corrigir' ? inicial.nota : null;
-
   const carregarProdutos = useCallback(
     () => nfeApi.produtos().then((p) => setProdutos(p.filter((x) => x.ativo))).catch((e) => onError(e.message, e)),
     [onError]
@@ -789,12 +909,23 @@ function Emitir({ config, inicial, onEmitida, onError, toast }) {
     carregarProdutos();
   }, [carregarProdutos]);
 
-  // Na nota rejeitada, o cliente vem do id guardado nos dados.
+  // Na nota rejeitada, o cliente vem do id guardado nos dados (só ao abrir: depois dá para trocar).
   useEffect(() => {
-    if (corrigindo?.dados?.cliente_id && !cliente) {
-      nfeApi.clientes(corrigindo.cliente_doc || '').then((l) => setCliente(l.find((c) => c.id === corrigindo.dados.cliente_id) || null)).catch(() => {});
-    }
-  }, [corrigindo, cliente]);
+    const id = inicial?.tipo === 'corrigir' && inicial.nota.dados?.cliente_id;
+    if (id) nfeApi.clientes(inicial.nota.cliente_doc || '').then((l) => setCliente(l.find((c) => c.id === id) || null)).catch((e) => onError(e.message, e));
+  }, [inicial, onError]);
+
+  // Guarda o que já foi preenchido: trocar de aba ou recarregar a página não perde a nota.
+  useEffect(() => {
+    if (corrigindo || resultado || incerto || busy || enviando.current) return;
+    guardarRascunho(cliente || itens.length ? { cliente, itens, pagamento: { tPag }, frete, inf_cpl: infCpl } : null);
+  }, [corrigindo, resultado, incerto, busy, cliente, itens, tPag, frete, infCpl]);
+  useEffect(() => {
+    if (!busy) return undefined;
+    const f = (e) => e.preventDefault();
+    window.addEventListener('beforeunload', f);
+    return () => window.removeEventListener('beforeunload', f);
+  }, [busy]);
 
   // Última compra do cliente escolhido (para repetir com um clique).
   useEffect(() => {
@@ -825,34 +956,82 @@ function Emitir({ config, inicial, onEmitida, onError, toast }) {
   const total = totalProdutos + num(frete);
   const faltaValor = itens.some((i) => !(num(i.valor_unitario) > 0) || !(num(i.quantidade) > 0));
 
-  const emitir = async () => {
+  // Mesma venda emitida de novo sem querer: mesmo cliente e mesmo valor nos últimos 3 dias.
+  const repetida =
+    ultima && Math.abs(Number(ultima.valor_total) - total) < 0.01 && Date.now() - new Date(ultima.dh_emissao) < 3 * 864e5 ? ultima : null;
+
+  const conferir = () => {
     if (!cliente) return onError('Escolha o cliente.');
     if (!itens.length) return onError('Adicione pelo menos um produto.');
     if (faltaValor) return onError('Tem item sem quantidade ou valor.');
-    const amb = config.ambiente === 1 ? 'PRODUÇÃO (vale como nota fiscal de verdade)' : 'homologação (teste, sem valor fiscal)';
-    if (!confirm(`Emitir a nota ${corrigindo ? `nº ${corrigindo.numero} de novo` : `nº ${config.proximo_numero}`} de ${brl(total)} para ${cliente.nome}?\n\nAmbiente: ${amb}`)) return;
+    if (!(total > 0)) return onError('O total da nota precisa ser maior que zero.');
+    return setConferindo(true);
+  };
+
+  const receber = (nota) => {
+    if (nota.situacao === 'autorizada') {
+      toast(`Nota ${nota.numero} autorizada!`, 'success');
+      onEmitida(nota);
+      return;
+    }
+    setResultado(nota);
+    // Recusada: daqui em diante o botão reenvia ESTA nota, com o mesmo número.
+    if (nota.situacao === 'rejeitada') setCorrigindo(nota);
+    onMudou();
+  };
+
+  const emitir = async () => {
+    if (enviando.current) return;
+    enviando.current = true;
+    setConferindo(false);
     setBusy(true);
     setResultado(null);
+    if (!corrigindo) guardarRascunho(null);
     try {
-      const nota = await nfeApi.emitir({
-        nota_id: corrigindo?.id || null,
-        cliente_id: cliente.id,
-        itens: itens.map(({ _k, ...i }) => ({ ...i, quantidade: num(i.quantidade), valor_unitario: num(i.valor_unitario), desconto: num(i.desconto), cfop: fora ? i.cfop_fora : i.cfop_dentro })),
-        pagamento: { tPag },
-        frete: num(frete),
-        inf_cpl: infCpl
-      });
-      setResultado(nota);
-      if (nota.situacao === 'autorizada') {
-        toast(`Nota ${nota.numero} autorizada!`, 'success');
-        onEmitida(nota);
-      }
+      receber(
+        await nfeApi.emitir({
+          nota_id: corrigindo?.id || null,
+          cliente_id: cliente.id,
+          itens: itens.map(({ _k, ...i }) => ({ ...i, quantidade: num(i.quantidade), valor_unitario: num(i.valor_unitario), desconto: num(i.desconto), cfop: fora ? i.cfop_fora : i.cfop_dentro })),
+          pagamento: { tPag },
+          frete: num(frete),
+          inf_cpl: infCpl
+        })
+      );
+    } catch (err) {
+      // Sem resposta clara a nota PODE ter saído: trava aqui para não emitir em dobro.
+      if (envioIncerto(err)) setIncerto(true);
+      else onError(err.message, err);
+    } finally {
+      enviando.current = false;
+      setBusy(false);
+    }
+  };
+
+  const consultar = async () => {
+    setBusy(true);
+    try {
+      receber((await nfeApi.consultar(resultado.id)).nota);
     } catch (err) {
       onError(err.message, err);
     } finally {
       setBusy(false);
     }
   };
+
+  if (incerto) {
+    return (
+      <div className={`${card} max-w-xl p-8 text-center`}>
+        <AlertTriangle size={44} className="mx-auto text-yellow-600" />
+        <h2 className="mt-3 text-xl font-extrabold text-brand-950">Confira antes de repetir</h2>
+        <p className="mt-2 text-sm text-slate-600">
+          A conexão caiu na hora de emitir, então esta nota de <b>{brl(total)}</b> para <b>{cliente?.nome}</b> pode ter saído. Veja se ela está na lista antes de emitir outra.
+        </p>
+        <button className={`${btnPrimary} mt-5`} onClick={onVerNotas}><FileText size={15} /> Ver minhas notas</button>
+      </div>
+    );
+  }
+  const semResposta = resultado && !['autorizada', 'rejeitada'].includes(resultado.situacao);
 
   return (
     <div className="space-y-4 max-w-4xl">
@@ -862,8 +1041,15 @@ function Emitir({ config, inicial, onEmitida, onError, toast }) {
         </div>
       )}
       {corrigindo && (
-        <div className="rounded-2xl bg-flame-50 text-flame-700 px-4 py-3 text-sm font-semibold">
-          Corrigindo a nota nº {corrigindo.numero} (rejeitada: {corrigindo.motivo}). Ela será reenviada com o mesmo número.
+        <div className="space-y-1.5">
+          <Explicacao nota={corrigindo} />
+          <p className="px-1 text-xs font-semibold text-slate-500">Corrigindo a nota nº {corrigindo.numero}. Ela é reenviada com o mesmo número.</p>
+        </div>
+      )}
+      {rascunho && !corrigindo && (
+        <div className="rounded-2xl bg-brand-50 text-brand-800 px-4 py-3 text-sm font-semibold flex flex-wrap justify-between gap-2">
+          Continuando a nota que você tinha começado.
+          <button className="font-extrabold underline underline-offset-2" onClick={onRecomecar}>Começar do zero</button>
         </div>
       )}
       {inicial?.tipo === 'copiar' && (
@@ -910,7 +1096,7 @@ function Emitir({ config, inicial, onEmitida, onError, toast }) {
           {itens.map((i, idx) => {
             const subtotal = num(i.quantidade) * num(i.valor_unitario) - num(i.desconto);
             return (
-              <div key={i._k} className="grid grid-cols-12 gap-2 items-end rounded-2xl bg-[#F7F8F3] p-3">
+              <div key={i._k} className="grid grid-cols-12 gap-2 items-start rounded-2xl bg-[#F7F8F3] p-3">
                 <div className="col-span-12 sm:col-span-5">
                   <label className={label}>Item {idx + 1}</label>
                   <input className={input} value={i.descricao} onChange={setItem(i._k, 'descricao')} />
@@ -945,7 +1131,7 @@ function Emitir({ config, inicial, onEmitida, onError, toast }) {
                   <label className={label}>Desconto</label>
                   <input className={input} value={i.desconto} onChange={setItem(i._k, 'desconto')} onKeyDown={enterPara(() => produtoRef.current)} inputMode="decimal" placeholder="0,00" />
                 </div>
-                <div className="col-span-2 sm:col-span-2 flex items-center justify-end gap-2 pb-2">
+                <div className="col-span-2 sm:col-span-2 flex items-center justify-end gap-2 pt-7">
                   <span className="text-sm font-extrabold text-brand-950">{brl(subtotal)}</span>
                   <button className="p-1.5 text-slate-400 hover:text-flame-600" title="Tirar item" onClick={() => setItens((l) => l.filter((x) => x._k !== i._k))}>
                     <Trash2 size={15} />
@@ -994,27 +1180,43 @@ function Emitir({ config, inicial, onEmitida, onError, toast }) {
           </div>
           <div className="text-2xl font-extrabold text-brand-950">{brl(total)}</div>
         </div>
-        <button ref={emitirRef} className={`${btnPrimary} px-6 py-3 focus:ring-4 focus:ring-brand-500/40 outline-none`} onClick={emitir} disabled={busy || !cliente || !itens.length}>
+        <button ref={emitirRef} className={`${btnPrimary} px-6 py-3 focus:ring-4 focus:ring-brand-500/40 outline-none`} onClick={conferir} disabled={busy || semResposta || !cliente || !itens.length}>
           {busy ? <LoaderCircle size={16} className="animate-spin" /> : <Send size={16} />}
           {busy ? 'Enviando para a SEFAZ…' : corrigindo ? `Reenviar nota ${corrigindo.numero}` : `Emitir nota nº ${config.proximo_numero}`}
         </button>
       </div>
 
-      {resultado && resultado.situacao !== 'autorizada' && (
-        <div className={`${card} p-5 border-flame-200`}>
+      {semResposta && (
+        <div className={`${card} p-5`}>
           <div className="flex items-center gap-2 mb-1">
             <Badge situacao={resultado.situacao} /> <span className="font-extrabold text-brand-950">Nota nº {resultado.numero}</span>
           </div>
-          <p className="text-sm text-slate-600">{resultado.motivo}</p>
-          {resultado.situacao === 'pendente' && (
-            <p className="text-xs text-slate-500 mt-2">A SEFAZ não respondeu a tempo. Abra a nota na lista e clique em "Consultar SEFAZ" — nunca emita de novo antes de consultar.</p>
-          )}
-          {resultado.situacao === 'rejeitada' && <p className="text-xs text-slate-500 mt-2">Corrija o que a SEFAZ apontou e clique em reenviar: o número é o mesmo.</p>}
+          <p className="text-sm text-slate-600">
+            {['pendente', 'enviando'].includes(resultado.situacao)
+              ? 'A SEFAZ não respondeu a tempo. A nota pode ter sido autorizada: pergunte a ela antes de emitir de novo.'
+              : resultado.motivo}
+          </p>
+          <div className="flex gap-2 mt-3">
+            {['pendente', 'enviando'].includes(resultado.situacao) && (
+              <button className={btnPrimary} disabled={busy} onClick={consultar}>
+                {busy ? <LoaderCircle size={15} className="animate-spin" /> : <RefreshCw size={15} />} Ver se já autorizou
+              </button>
+            )}
+            <button className={btnGhost} onClick={onVerNotas}>Ver minhas notas</button>
+          </div>
         </div>
       )}
 
+      {conferindo && (
+        <Conferir
+          config={config} cliente={cliente} itens={itens} total={total} frete={frete} corrigindo={corrigindo} repetida={repetida}
+          pagamento={(config.formas_pagamento || []).find(([v]) => v === tPag)?.[1] || ''}
+          onVoltar={() => setConferindo(false)} onEmitir={emitir}
+        />
+      )}
+
       {novoProduto && (
-        <Modal title="Novo produto" onClose={() => setNovoProduto(null)} wide>
+        <Modal title="Novo produto" onClose={() => setNovoProduto(null)} wide seguro>
           <ProdutoForm
             produto={novoProduto}
             onError={onError}
@@ -1033,11 +1235,15 @@ function Emitir({ config, inicial, onEmitida, onError, toast }) {
 
 /* ------------------------------------------------------------------ Detalhe da nota */
 
-export function NotaModal({ id, onClose, onChanged, onCorrigir, onCopiar, onError, toast }) {
+const MOTIVOS_CANCELAR = ['Cliente desistiu da compra', 'Erro no valor da nota', 'Dados do cliente errados', 'Nota emitida em duplicidade'];
+
+export function NotaModal({ id, acaoInicial = '', onClose, onChanged, onCorrigir, onCopiar, onHistorico, onInutilizar, onError, toast }) {
   const [nota, setNota] = useState(null);
-  const [acao, setAcao] = useState('');
+  const [acao, setAcao] = useState(acaoInicial);
   const [texto, setTexto] = useState('');
   const [fone, setFone] = useState('');
+  const [msg, setMsg] = useState('');
+  const [copiada, setCopiada] = useState(false);
   const [busy, setBusy] = useState('');
 
   const load = useCallback(
@@ -1046,6 +1252,7 @@ export function NotaModal({ id, onClose, onChanged, onCorrigir, onCopiar, onErro
         .nota(id)
         .then((n) => {
           setNota(n);
+          setMsg((m) => m || `Segue a nota fiscal nº ${n.numero}. Obrigado pela compra!`);
           setFone((f) => f || n.cliente_telefone || '');
         })
         .catch((e) => onError(e.message, e)),
@@ -1080,6 +1287,16 @@ export function NotaModal({ id, onClose, onChanged, onCorrigir, onCopiar, onErro
   const autorizada = nota.situacao === 'autorizada';
   const temXml = ['autorizada', 'cancelada'].includes(nota.situacao) || nota.origem === 'cnk';
   const nomeArq = `NFe-${String(nota.numero).padStart(6, '0')}`;
+  const prazo = autorizada ? prazoCancelar(nota) : null;
+  const copiarChave = async () => {
+    try {
+      await navigator.clipboard.writeText(nota.chave);
+      setCopiada(true);
+      setTimeout(() => setCopiada(false), 2000);
+    } catch {
+      toast('Não deu para copiar. Selecione a chave com o mouse.', 'error');
+    }
+  };
 
   return (
     <Modal title={`NF-e nº ${nota.numero} · série ${nota.serie}${nota.ambiente === 2 ? ' · homologação' : ''}`} onClose={onClose} wide>
@@ -1092,25 +1309,32 @@ export function NotaModal({ id, onClose, onChanged, onCorrigir, onCopiar, onErro
           <div className="mt-3 text-sm">
             <div className="font-bold text-brand-950">{nota.cliente_nome}</div>
             <div className="text-slate-500">{fmtDoc(nota.cliente_doc)} · {nota.cliente_uf} · emitida em {fmtData(nota.dh_emissao)}</div>
-            {nota.chave && <div className="mt-2 font-mono text-[11px] text-slate-500 break-all">Chave: {fmtChave(nota.chave)}</div>}
+            {onHistorico && nota.cliente_doc && (
+              <button className="mt-0.5 text-xs font-bold text-brand-700 hover:underline" onClick={() => onHistorico({ documento: nota.cliente_doc, nome: nota.cliente_nome })}>Ver todas as notas deste cliente</button>
+            )}
+            {nota.chave && (
+              <div className="mt-2 text-[11px] text-slate-500">
+                <span className="font-mono break-all">Chave: {fmtChave(nota.chave)}</span>{' '}
+                <button className="inline-flex items-center gap-1 font-bold text-brand-700 hover:underline whitespace-nowrap" onClick={copiarChave}>
+                  {copiada ? <Check size={12} /> : <Copy size={12} />} {copiada ? 'copiada' : 'copiar'}
+                </button>
+              </div>
+            )}
             {nota.protocolo && <div className="font-mono text-[11px] text-slate-500">Protocolo: {nota.protocolo}</div>}
-            {nota.motivo && nota.situacao !== 'autorizada' && <div className="mt-2 text-sm font-semibold text-flame-700">{nota.c_stat ? `${nota.c_stat} · ` : ''}{nota.motivo}</div>}
+            {nota.motivo && ['rejeitada', 'denegada'].includes(nota.situacao) && <div className="mt-3"><Explicacao nota={nota} /></div>}
+            {['pendente', 'enviando'].includes(nota.situacao) && (
+              <div className="mt-3 rounded-2xl bg-sun-100 text-yellow-800 px-4 py-3 font-semibold">A SEFAZ não respondeu a tempo. A nota pode ter sido autorizada: consulte antes de emitir outra.</div>
+            )}
             {nota.origem === 'cnk' && <div className="mt-2 text-xs font-semibold text-slate-400">Importada do C&K</div>}
+            {nota.created_by && <div className="mt-2 text-xs text-slate-500">Emitida por {nota.created_by}</div>}
           </div>
+          {nota.itens?.length > 0 && <div className="mt-3 border-t border-black/5"><TabelaItens itens={nota.itens} /></div>}
         </div>
 
         <div className="flex flex-wrap gap-2">
           {temXml && (
             <>
-              <button className={btnGhost} disabled={busy} onClick={() => run('pdf', async () => {
-                const janela = window.open('', '_blank');
-                try {
-                  abrirBlob(await nfeApi.danfe(id), null, janela);
-                } catch (err) {
-                  janela?.close();
-                  throw err;
-                }
-              })}>
+              <button className={btnGhost} disabled={busy} onClick={() => run('pdf', () => verPdf(id))}>
                 {busy === 'pdf' ? <LoaderCircle size={15} className="animate-spin" /> : <FileText size={15} />} Ver PDF
               </button>
               <button className={btnGhost} disabled={busy} onClick={() => run('pdfd', async () => abrirBlob(await nfeApi.danfe(id), `${nomeArq}.pdf`))}>
@@ -1139,6 +1363,11 @@ export function NotaModal({ id, onClose, onChanged, onCorrigir, onCopiar, onErro
               <PenLine size={15} /> Corrigir e reenviar
             </button>
           )}
+          {nota.situacao === 'rejeitada' && onInutilizar && (
+            <button className={btnGhost} title="A SEFAZ exige inutilizar números que não viraram nota" onClick={() => onInutilizar(nota)}>
+              <Ban size={15} /> Desistir deste número
+            </button>
+          )}
           {['autorizada', 'cancelada'].includes(nota.situacao) && (
             <button className={btnGhost} disabled={busy} onClick={() => run('copia', () => onCopiar(nota))}>
               {busy === 'copia' ? <LoaderCircle size={15} className="animate-spin" /> : <Plus size={15} />} Emitir outra igual
@@ -1156,15 +1385,21 @@ export function NotaModal({ id, onClose, onChanged, onCorrigir, onCopiar, onErro
           )}
         </div>
 
-        {acao === 'zap' && (
-          <div className={`${card} p-4 flex gap-2 items-end`}>
-            <div className="flex-1">
+        {acao === 'zap' && temXml && (
+          <div className={`${card} p-4 space-y-3`}>
+            <div>
               <label className={label}>WhatsApp do cliente</label>
-              <input className={input} value={fone} onChange={(e) => setFone(e.target.value)} placeholder="(51) 99999-9999" />
+              <input className={input} value={fone} onChange={(e) => setFone(e.target.value)} placeholder="(51) 99999-9999" inputMode="tel" />
             </div>
-            <button className={btnPrimary} disabled={busy || !digits(fone)} onClick={() => run('zap', () => nfeApi.whatsapp(id, fone), 'PDF e XML enviados no WhatsApp.')}>
-              {busy === 'zap' ? <LoaderCircle size={15} className="animate-spin" /> : <Send size={15} />} Enviar
-            </button>
+            <div>
+              <label className={label}>Mensagem que vai com o PDF</label>
+              <textarea className={`${inputEmail} min-h-[60px]`} value={msg} onChange={(e) => setMsg(e.target.value)} />
+            </div>
+            <div className="flex justify-end">
+              <button className={btnPrimary} disabled={Boolean(busy) || digits(fone).length < 10} onClick={async () => { if (await run('zap', () => nfeApi.whatsapp(id, fone, msg.trim() || undefined), 'PDF e XML enviados no WhatsApp.')) setAcao(''); }}>
+                {busy === 'zap' ? <LoaderCircle size={15} className="animate-spin" /> : <Send size={15} />} Enviar PDF e XML
+              </button>
+            </div>
           </div>
         )}
         {(acao === 'cce' || acao === 'cancelar') && (
@@ -1176,7 +1411,22 @@ export function NotaModal({ id, onClose, onChanged, onCorrigir, onCopiar, onErro
                 A carta de correção não pode mudar valores, quantidades, impostos, o cliente ou a data. Para isso, cancele e emita outra.
               </p>
             )}
-            {acao === 'cancelar' && <p className="text-[11px] text-slate-500">Na SEFAZ RS o cancelamento é aceito em até 24 horas depois da autorização.</p>}
+            {acao === 'cancelar' && (
+              <>
+                <div className="flex flex-wrap gap-2">
+                  {MOTIVOS_CANCELAR.map((m) => (
+                    <button key={m} className="rounded-full border border-black/10 bg-white px-3 py-1.5 text-xs font-bold text-slate-600 hover:border-brand-500" onClick={() => setTexto(m)}>{m}</button>
+                  ))}
+                </div>
+                {prazo && (
+                  <p className={`text-xs font-semibold ${prazo.passou ? 'text-flame-700' : 'text-slate-500'}`}>
+                    {prazo.passou
+                      ? 'Já passaram 24 horas da emissão: a SEFAZ deve recusar. Fale com a contadora sobre nota de devolução.'
+                      : `Dá para cancelar até ${fmtData(prazo.fim)}.`}
+                  </p>
+                )}
+              </>
+            )}
             <div className="flex justify-end">
               <button
                 className={acao === 'cancelar' ? btnDanger : btnPrimary}
@@ -1231,135 +1481,334 @@ export function NotaModal({ id, onClose, onChanged, onCorrigir, onCopiar, onErro
 
 /* ------------------------------------------------------------------ Lista */
 
-function Lista({ config, onAbrir, onNova, refreshKey, onError }) {
+const mesDeHoje = () => new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 7);
+const somaMes = (ym, n) => {
+  const [y, m] = ym.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7);
+};
+const nomeDoMes = (ym, opcoes) => new Date(`${ym}-15T12:00:00Z`).toLocaleDateString('pt-BR', { timeZone: 'UTC', ...opcoes });
+const mesCurto = (ym) => nomeDoMes(ym, { month: 'short' }).replace('.', '');
+const mesLongo = (ym) => nomeDoMes(ym, { month: 'long', year: 'numeric' });
+const diaDe = (iso) => (iso ? new Date(new Date(iso).getTime() - 3 * 3600e3).toISOString().slice(0, 10) : '');
+const nomeDoDia = (d) => {
+  if (!d) return 'Sem data';
+  if (d === diaDe(new Date())) return 'Hoje';
+  if (d === diaDe(Date.now() - 864e5)) return 'Ontem';
+  const outroAno = d.slice(0, 4) !== diaDe(new Date()).slice(0, 4);
+  return new Date(`${d}T12:00:00Z`).toLocaleDateString('pt-BR', { weekday: 'short', day: 'numeric', month: 'long', ...(outroAno ? { year: 'numeric' } : {}), timeZone: 'UTC' });
+};
+const horaDe = (iso) => (iso ? new Date(iso).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }) : '');
+const POR_PAGINA = 60;
+
+// Abre o PDF numa aba nova. A janela é aberta já no clique, senão o navegador bloqueia.
+async function verPdf(id) {
+  const janela = window.open('', '_blank');
+  try {
+    abrirBlob(await nfeApi.danfe(id), null, janela);
+  } catch (err) {
+    janela?.close();
+    throw err;
+  }
+}
+
+function Lista({ config, cliente, onLimparCliente, onAbrir, onNova, onCopiar, onMudou, refreshKey, onError, toast }) {
   const [notas, setNotas] = useState(null);
+  const [totais, setTotais] = useState(null);
   const [resumo, setResumo] = useState(null);
   const [busca, setBusca] = useState('');
   const [situacao, setSituacao] = useState('');
   const [mes, setMes] = useState('');
   const [ambiente, setAmbiente] = useState(String(config.ambiente));
+  const [limite, setLimite] = useState(POR_PAGINA);
+  const [busy, setBusy] = useState('');
   const pedidoNotas = useRef(0);
+  const buscaRef = useRef(null);
+  const doc = cliente?.documento || '';
 
+  useEffect(() => setLimite(POR_PAGINA), [busca, situacao, mes, ambiente, doc]);
   useEffect(() => {
     const t = setTimeout(() => {
       const meu = ++pedidoNotas.current;
-      nfeApi
-        .notas({ q: busca, situacao, mes, ambiente, limit: 200 })
-        .then((l) => meu === pedidoNotas.current && setNotas(l))
-        .catch((e) => onError(e.message, e));
-    }, 250);
+      const filtros = { q: busca, mes, ambiente, cliente: doc };
+      Promise.all([nfeApi.notas({ ...filtros, situacao, limit: limite }), nfeApi.totais(filtros)])
+        .then(([l, tot]) => {
+          if (meu !== pedidoNotas.current) return;
+          setNotas(l);
+          setTotais(tot);
+        })
+        .catch((e) => meu === pedidoNotas.current && onError(e.message, e));
+    }, 200);
     return () => clearTimeout(t);
-  }, [busca, situacao, mes, ambiente, refreshKey, onError]);
+  }, [busca, situacao, mes, ambiente, doc, limite, refreshKey, onError]);
   useEffect(() => {
-    nfeApi.resumo().then(setResumo).catch(() => {});
-  }, [refreshKey]);
+    let vale = true;
+    nfeApi.resumo(ambiente).then((r) => vale && setResumo(r)).catch(() => {});
+    return () => {
+      vale = false;
+    };
+  }, [refreshKey, ambiente]);
 
-  const mesKey = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 7);
-  const mesAtual = resumo?.meses?.find((m) => m.mes === mesKey);
-  // Pacote do contador: o mês escolhido no filtro, ou o mês passado (o que fecha).
-  const mesPassado = (() => {
-    const [y, m] = mesKey.split('-').map(Number);
-    return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
-  })();
-  const mesZip = mes || mesPassado;
-  const nomeMes = (k) => new Date(`${k}-15T12:00:00Z`).toLocaleDateString('pt-BR', { month: 'short', year: 'numeric', timeZone: 'UTC' }).replace('.', '').replace(' de ', '/');
-  const [baixando, setBaixando] = useState(false);
-  const baixarMes = async () => {
-    setBaixando(true);
+  // Atalhos: N = nova nota, / = buscar.
+  useEffect(() => {
+    const f = (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || document.querySelector('[data-modal-nota]')) return;
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable) return;
+      if (e.key.toLowerCase() === 'n') {
+        e.preventDefault();
+        onNova();
+      } else if (e.key === '/') {
+        e.preventDefault();
+        buscaRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', f);
+    return () => window.removeEventListener('keydown', f);
+  }, [onNova]);
+
+  const run = async (nome, fn) => {
+    setBusy(nome);
     try {
-      abrirBlob(await nfeApi.mesZip(mesZip, ambiente), `NFe-Classul-${mesZip}${ambiente === '2' ? '-homologacao' : ''}.zip`);
+      await fn();
     } catch (err) {
       onError(err.message, err);
     } finally {
-      setBaixando(false);
+      setBusy('');
     }
   };
+
+  const atual = mesDeHoje();
+  const mesVisto = mes || atual;
+  const doMes = (ym) => resumo?.meses?.find((m) => m.mes === ym) || { qtd: 0, total: 0 };
+  const visto = doMes(mesVisto);
+  const anterior = doMes(somaMes(mesVisto, -1));
+  const barras = Array.from({ length: 12 }, (_, i) => somaMes(atual, i - 11));
+  const maior = Math.max(1, ...barras.map((m) => doMes(m).total));
+  // Pacote do contador: o mês escolhido, ou o mês passado (o que fecha).
+  const mesZip = mes || somaMes(atual, -1);
+
   const pend = resumo?.pendencias || {};
+  const semResposta = (pend.pendente || 0) + (pend.enviando || 0);
+  const recusadas = pend.rejeitada || 0;
+
+  // Pergunta à SEFAZ o que houve com cada nota sem resposta. As que acabaram de sair ficam
+  // de fora: ainda podem estar no meio do envio.
+  const conferirPendentes = () =>
+    run('pend', async () => {
+      const l = await nfeApi.notas({ situacao: 'atencao', ambiente, limit: 200 });
+      const alvo = l.filter((n) => n.situacao !== 'rejeitada' && n.chave && Date.now() - new Date(n.dh_emissao) > 2 * 60e3);
+      if (!alvo.length) return toast('Estas notas acabaram de ser enviadas. Espere uns 2 minutos e confira de novo.', 'info');
+      const saldo = { autorizada: 0, outras: 0 };
+      try {
+        for (const n of alvo) {
+          const r = await nfeApi.consultar(n.id);
+          saldo[r.nota.situacao === 'autorizada' ? 'autorizada' : 'outras']++;
+        }
+      } finally {
+        onMudou();
+      }
+      return toast(`${saldo.autorizada} autorizada${saldo.autorizada === 1 ? '' : 's'}${saldo.outras ? `, ${saldo.outras} para olhar` : ''}.`, saldo.outras ? 'info' : 'success');
+    });
+
+  const s = totais?.situacoes || {};
+  const qtdAtencao = ['pendente', 'enviando', 'rejeitada'].reduce((t, k) => t + (s[k]?.qtd || 0), 0);
+  const fichas = [
+    ['', 'Todas', totais?.qtd],
+    ['autorizada', 'Autorizadas', s.autorizada?.qtd],
+    ['atencao', 'Precisam de atenção', qtdAtencao],
+    ['cancelada', 'Canceladas', s.cancelada?.qtd],
+    ['denegada', 'Denegadas', s.denegada?.qtd],
+    ['inutilizada', 'Inutilizadas', s.inutilizada?.qtd]
+  ].filter(([k, , n]) => !k || n > 0 || k === situacao);
+  const filtrando = Boolean(busca.trim() || mes || doc || situacao);
+  const limpar = () => {
+    setBusca('');
+    setMes('');
+    setSituacao('');
+    onLimparCliente();
+  };
+
+  const dias = useMemo(() => {
+    const g = new Map();
+    for (const n of notas || []) {
+      const d = diaDe(n.dh_emissao);
+      if (!g.has(d)) g.set(d, []);
+      g.get(d).push(n);
+    }
+    return [...g];
+  }, [notas]);
+
+  const rapido = 'w-9 h-9 inline-flex items-center justify-center rounded-lg text-slate-400 hover:bg-black/5 hover:text-brand-950 disabled:opacity-40';
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className={`${card} p-4`}>
-          <div className={label}>Notas no mês</div>
-          <div className="text-2xl font-extrabold text-brand-950">{mesAtual?.qtd ?? 0}</div>
+      {(semResposta > 0 || recusadas > 0) && (
+        <div className="rounded-2xl bg-sun-100 text-yellow-800 px-4 py-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm font-semibold">
+          <AlertTriangle size={17} className="shrink-0" />
+          {semResposta > 0 && (
+            <span className="flex flex-wrap items-center gap-2">
+              {semResposta === 1 ? '1 nota ficou' : `${semResposta} notas ficaram`} sem resposta da SEFAZ.
+              <button className="font-extrabold underline underline-offset-2 inline-flex items-center gap-1.5" disabled={Boolean(busy)} onClick={conferirPendentes}>
+                {busy === 'pend' && <LoaderCircle size={14} className="animate-spin" />} {busy === 'pend' ? 'Conferindo…' : 'Conferir agora'}
+              </button>
+            </span>
+          )}
+          {recusadas > 0 && (
+            <span className="flex flex-wrap items-center gap-2">
+              {recusadas === 1 ? '1 nota foi recusada' : `${recusadas} notas foram recusadas`}.
+              <button className="font-extrabold underline underline-offset-2" onClick={() => { limpar(); setSituacao('atencao'); }}>Ver e corrigir</button>
+            </span>
+          )}
         </div>
-        <div className={`${card} p-4`}>
-          <div className={label}>Faturado em notas</div>
-          <div className="text-2xl font-extrabold text-brand-950">{brl(mesAtual?.total || 0)}</div>
-        </div>
-        <div className={`${card} p-4`}>
-          <div className={label}>Próximo número</div>
-          <div className="text-2xl font-extrabold text-brand-950">{config.proximo_numero} <span className="text-xs text-slate-400">série {config.serie}</span></div>
-        </div>
-        <div
-          className={`${card} p-4 ${pend.pendente || pend.rejeitada ? 'ring-2 ring-sun-300 cursor-pointer' : ''}`}
-          onClick={() => (pend.pendente || pend.enviando ? setSituacao('pendente') : pend.rejeitada ? setSituacao('rejeitada') : null)}
-        >
-          <div className={label}>Precisam de atenção</div>
-          <div className="text-2xl font-extrabold text-brand-950">{(pend.pendente || 0) + (pend.rejeitada || 0) + (pend.enviando || 0)}</div>
-        </div>
-      </div>
+      )}
 
-      <div className={`${card} p-4 flex flex-wrap gap-2`}>
-        <button className={btnPrimary} onClick={onNova}>
-          <Plus size={15} /> Nova nota
-        </button>
-        <div className="relative flex-1 min-w-[200px]">
-          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input className={`${input} pl-9`} placeholder="Número, cliente, CPF/CNPJ ou chave" value={busca} onChange={(e) => setBusca(e.target.value)} />
+      <section className={`${card} p-5 grid gap-6 lg:grid-cols-[minmax(230px,1fr)_2fr] items-end`}>
+        <div>
+          <div className="text-sm font-semibold text-slate-500">Faturado em notas · {mesLongo(mesVisto)}</div>
+          <div className="mt-1 text-3xl font-extrabold tracking-tight text-brand-950 tabular-nums">{resumo ? brl(visto.total) : '…'}</div>
+          <div className="mt-1.5 text-sm text-slate-500">
+            {visto.qtd} {visto.qtd === 1 ? 'nota' : 'notas'}
+            {visto.qtd > 0 && ` · ${brl(visto.total / visto.qtd)} em média`}
+          </div>
+          <div className="text-sm text-slate-500">{mesCurto(somaMes(mesVisto, -1))} fechou em {brl(anterior.total)}</div>
         </div>
-        <select className={inputAuto} value={situacao} onChange={(e) => setSituacao(e.target.value)}>
-          <option value="">Todas</option>
-          {Object.entries(SITUACAO).map(([k, v]) => (
-            <option key={k} value={k}>{v.txt}</option>
-          ))}
-        </select>
-        <input type="month" className={inputAuto} value={mes} onChange={(e) => setMes(e.target.value)} />
-        <button
-          className={btnGhost}
-          disabled={baixando}
-          onClick={baixarMes}
-          title={`ZIP com os XMLs, os DANFEs em PDF, os eventos e um resumo.csv das notas de ${nomeMes(mesZip)} — o pacote para o contador. Escolha outro mês no campo ao lado.`}
-        >
-          {baixando ? <LoaderCircle size={15} className="animate-spin" /> : <Download size={15} />} Baixar {nomeMes(mesZip)}
-        </button>
-        <select className={inputAuto} value={ambiente} onChange={(e) => setAmbiente(e.target.value)}>
-          <option value="1">Produção</option>
-          <option value="2">Homologação</option>
-        </select>
-      </div>
+        <div className="flex items-end gap-1" role="group" aria-label="Escolher o mês">
+          {barras.map((m) => {
+            const d = doMes(m);
+            const ligado = m === mesVisto;
+            return (
+              <button
+                key={m}
+                onClick={() => setMes(mes === m ? '' : m)}
+                aria-pressed={mes === m}
+                aria-label={`${mesLongo(m)}: ${brl(d.total)} em ${d.qtd} notas`}
+                title={`${mesLongo(m)}\n${brl(d.total)} · ${d.qtd} notas`}
+                className="group flex-1 min-w-0 flex flex-col items-center rounded-lg hover:bg-black/5"
+              >
+                <span className="w-full h-20 flex items-end justify-center border-b border-black/10">
+                  <span className="w-[55%] max-w-7 rounded-t-[4px]" style={{ height: `${d.total ? Math.max(3, (d.total / maior) * 100) : 0}%`, background: ligado ? 'var(--viz-barra-forte)' : 'var(--viz-comparacao)' }} />
+                </span>
+                <span className={`py-1.5 text-[11px] sm:text-xs ${ligado ? 'font-extrabold text-brand-950' : 'text-slate-500'}`}>{mesCurto(m)}</span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
 
       <div className={`${card} overflow-hidden`}>
+        <div className="p-4 space-y-3 border-b border-black/5">
+          <div className="flex flex-wrap gap-2">
+            <div className="relative flex-1 min-w-[240px]">
+              <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                ref={buscaRef} className={`${input} pl-9 pr-9`} placeholder="Cliente, número, CPF/CNPJ ou chave" aria-label="Buscar nota" value={busca}
+                onChange={(e) => setBusca(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && setBusca('')}
+              />
+              {busca && (
+                <button aria-label="Limpar busca" onClick={() => setBusca('')} className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-brand-950"><X size={15} /></button>
+              )}
+            </div>
+            <select aria-label="Mês" className={`${inputAuto} normal-case!`} value={mes} onChange={(e) => setMes(e.target.value)}>
+              <option value="">Todos os meses</option>
+              {Array.from({ length: 48 }, (_, i) => somaMes(atual, -i)).map((m) => (
+                <option key={m} value={m}>{maiuscula(mesLongo(m))}</option>
+              ))}
+            </select>
+            <button
+              className={btnGhost} disabled={Boolean(busy)}
+              onClick={() => run('zip', async () => abrirBlob(await nfeApi.mesZip(mesZip, ambiente), `NFe-Classul-${mesZip}${ambiente === '2' ? '-homologacao' : ''}.zip`))}
+              title="ZIP com os XMLs, os PDFs, os eventos e um resumo em planilha. Para outro mês, escolha no campo ao lado."
+            >
+              {busy === 'zip' ? <LoaderCircle size={15} className="animate-spin" /> : <Download size={15} />} {maiuscula(mesCurto(mesZip))} para a contadora
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {fichas.map(([k, nome, n]) => (
+              <button
+                key={k || 'todas'} onClick={() => setSituacao(k)} aria-pressed={situacao === k}
+                className={`rounded-full px-3 py-1.5 text-[13px] font-bold border ${situacao === k ? 'bg-brand-600 text-white border-transparent' : 'bg-white border-black/10 text-slate-600 hover:border-brand-500'}`}
+              >
+                {nome} <span className="font-semibold opacity-60 tabular-nums">{n ?? ''}</span>
+              </button>
+            ))}
+            {doc && (
+              <button onClick={onLimparCliente} className="rounded-full px-3 py-1.5 text-[13px] font-bold bg-brand-50 text-brand-800 inline-flex items-center gap-1.5 max-w-full">
+                <User size={13} className="shrink-0" /> <span className="truncate">{cliente.nome}</span> <X size={13} className="shrink-0" />
+              </button>
+            )}
+            {filtrando && <button className="text-[13px] font-bold text-slate-500 hover:underline px-1" onClick={limpar}>Limpar filtros</button>}
+            <span className="ml-auto flex items-center gap-3 text-[13px] text-slate-500">
+              {filtrando && s.autorizada && <span>Autorizadas somam <b className="text-brand-950 tabular-nums">{brl(s.autorizada.valor)}</b></span>}
+              <select aria-label="Ambiente" className="bg-transparent font-semibold text-slate-500 outline-none cursor-pointer" value={ambiente} onChange={(e) => setAmbiente(e.target.value)}>
+                <option value="1">Produção</option>
+                <option value="2">Homologação (teste)</option>
+              </select>
+            </span>
+          </div>
+        </div>
+
         {!notas ? (
           <div className="p-10 flex justify-center"><LoaderCircle className="animate-spin text-slate-400" /></div>
         ) : !notas.length ? (
-          <div className="p-10 text-center text-sm text-slate-400">Nenhuma nota aqui ainda.</div>
+          <div className="p-10 text-center">
+            <p className="text-sm text-slate-500">{filtrando ? 'Nenhuma nota com esses filtros.' : 'As notas que você emitir vão aparecer aqui.'}</p>
+            <button className={`${btnGhost} mt-4`} onClick={filtrando ? limpar : onNova}>{filtrando ? 'Limpar filtros' : 'Emitir a primeira'}</button>
+          </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
-              <thead>
-                <tr className="text-left text-[10px] font-extrabold uppercase tracking-widest text-slate-400 border-b border-black/5">
-                  <th className="px-4 py-3">Nº</th>
-                  <th className="px-4 py-3">Emissão</th>
-                  <th className="px-4 py-3">Cliente</th>
-                  <th className="px-4 py-3 text-right">Valor</th>
-                  <th className="px-4 py-3">Situação</th>
-                </tr>
-              </thead>
-              <tbody>
-                {notas.map((n) => (
-                  <tr key={n.id} onClick={() => onAbrir(n.id)} className="border-b border-black/5 last:border-0 hover:bg-brand-50/50 cursor-pointer">
-                    <td className="px-4 py-3 font-extrabold text-brand-950">{n.numero}<span className="text-[10px] text-slate-400 font-bold"> /{n.serie}</span></td>
-                    <td className="px-4 py-3 text-slate-500 whitespace-nowrap">{fmtData(n.dh_emissao)}</td>
-                    <td className="px-4 py-3">
-                      <div className="font-semibold text-brand-950 truncate max-w-[280px]">{n.cliente_nome}</div>
-                      <div className="text-[11px] text-slate-400">{fmtDoc(n.cliente_doc)} · {n.cliente_uf}</div>
-                    </td>
-                    <td className="px-4 py-3 text-right font-bold whitespace-nowrap">{brl(n.valor_total)}</td>
-                    <td className="px-4 py-3"><Badge situacao={n.situacao} /></td>
-                  </tr>
-                ))}
-              </tbody>
+              {dias.map(([dia, l]) => {
+                const soma = l.reduce((t, n) => t + (n.situacao === 'autorizada' ? Number(n.valor_total) : 0), 0);
+                return (
+                  <tbody key={dia || 'sem'}>
+                    <tr className="bg-[#F7F8F3]">
+                      <th colSpan={5} scope="rowgroup" className="px-4 py-2 text-left text-[13px] font-bold text-slate-600">
+                        <span className="flex justify-between gap-3">
+                          <span>{maiuscula(nomeDoDia(dia))}</span>
+                          {l.length > 1 && <span className="font-semibold text-slate-500 tabular-nums">{l.length} notas · {brl(soma)}</span>}
+                        </span>
+                      </th>
+                    </tr>
+                    {l.map((n) => (
+                      <tr key={n.id} onClick={() => onAbrir(n.id)} className="group border-b border-black/5 last:border-0 hover:bg-brand-50/50 cursor-pointer">
+                        <td className="pl-4 pr-2 py-2.5 whitespace-nowrap w-px">
+                          <button className="font-extrabold text-brand-950 tabular-nums hover:underline" aria-label={`Abrir nota ${n.numero}`}>{n.numero}</button>
+                          <div className="text-xs text-slate-400 tabular-nums">{horaDe(n.dh_emissao)}</div>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <div className="font-semibold text-brand-950 truncate max-w-[200px] sm:max-w-[420px]">{n.cliente_nome || 'Sem cliente'}</div>
+                          <div className="text-xs text-slate-500 truncate max-w-[200px] sm:max-w-[420px]">
+                            {n.situacao === 'rejeitada' ? <span className="text-flame-700 font-semibold">{explicar(n.c_stat, n.motivo)?.titulo || n.motivo}</span> : `${fmtDoc(n.cliente_doc)} · ${n.cliente_uf || ''}`}
+                          </div>
+                        </td>
+                        <td className="px-3 py-2.5 whitespace-nowrap">{n.situacao !== 'autorizada' && <Badge situacao={n.situacao} />}</td>
+                        <td className={`px-3 py-2.5 text-right font-bold whitespace-nowrap tabular-nums text-brand-950 ${n.situacao === 'cancelada' ? 'line-through opacity-50' : ''}`}>{brl(n.valor_total)}</td>
+                        <td className="pr-3 py-1 text-right whitespace-nowrap w-px max-sm:hidden" onClick={(e) => e.stopPropagation()}>
+                          {['autorizada', 'cancelada'].includes(n.situacao) && (
+                            <>
+                              <button className={rapido} title="Ver PDF" aria-label={`Ver PDF da nota ${n.numero}`} disabled={Boolean(busy)} onClick={() => run(`pdf${n.id}`, () => verPdf(n.id))}>
+                                {busy === `pdf${n.id}` ? <LoaderCircle size={16} className="animate-spin" /> : <FileText size={16} />}
+                              </button>
+                              <button className={rapido} title="Mandar no WhatsApp" aria-label={`Mandar nota ${n.numero} no WhatsApp`} onClick={() => onAbrir(n.id, 'zap')}><MessageCircle size={16} /></button>
+                              <button className={rapido} title="Emitir outra igual" aria-label={`Emitir outra igual à ${n.numero}`} disabled={Boolean(busy)} onClick={() => run(`copia${n.id}`, () => onCopiar(n))}>
+                                {busy === `copia${n.id}` ? <LoaderCircle size={16} className="animate-spin" /> : <Copy size={16} />}
+                              </button>
+                            </>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                );
+              })}
             </table>
+          </div>
+        )}
+        {notas?.length === limite && (
+          <div className="p-4 text-center border-t border-black/5">
+            {limite < 480 ? (
+              <button className={btnGhost} onClick={() => setLimite((x) => x + POR_PAGINA)}>Mostrar mais notas</button>
+            ) : (
+              <p className="text-sm text-slate-500">Para ver notas mais antigas, escolha o mês ou busque pelo cliente.</p>
+            )}
           </div>
         )}
       </div>
@@ -1369,7 +1818,8 @@ function Lista({ config, onAbrir, onNova, refreshKey, onError }) {
 
 /* ------------------------------------------------------------------ Cadastros */
 
-export function Clientes({ onError }) {
+export function Clientes({ onError, onEmitir, onHistorico }) {
+  const [limite, setLimite] = useState(100);
   const [busca, setBusca] = useState('');
   const [lista, setLista] = useState(null);
   const [editando, setEditando] = useState(undefined);
@@ -1395,21 +1845,29 @@ export function Clientes({ onError }) {
         <button className={btnPrimary} onClick={() => setEditando(null)}><Plus size={15} /> Novo cliente</button>
       </div>
       <div className={`${card} divide-y divide-black/5`}>
-        {(lista || []).map((c) => (
-          <button key={c.id} onClick={() => setEditando(c)} className="w-full text-left px-5 py-3 hover:bg-brand-50/50">
-            <div className="font-bold text-brand-950">{c.nome}</div>
+        {!lista && <div className="p-8 flex justify-center"><LoaderCircle className="animate-spin text-slate-400" /></div>}
+        {(lista || []).slice(0, limite).map((c) => (
+          <div key={c.id} className="flex items-center gap-1 pr-3 hover:bg-brand-50/50">
+          <button onClick={() => setEditando(c)} className="flex-1 min-w-0 text-left px-5 py-3">
+            <div className="font-bold text-brand-950 truncate">{c.nome}</div>
+            {c.nome_fantasia && <div className="text-xs font-semibold text-slate-600 truncate">{c.nome_fantasia}</div>}
             <div className="text-xs text-slate-500">
               {fmtDoc(c.documento)} · {c.municipio} - {c.uf}
               {c.ie ? ` · IE ${c.ie}` : ''}
-              {c.telefone ? ` · ${c.telefone}` : ''}
-              {c.origem === 'cnk' ? ' · do C&K' : ''}
+              {/[1-9]/.test(c.telefone || '') ? ` · ${c.telefone}` : ''}
             </div>
           </button>
+          {onHistorico && <button className={`${btnGhost} !px-3 max-sm:hidden`} title="Notas deste cliente" aria-label={`Notas de ${c.nome}`} onClick={() => onHistorico(c)}><FileText size={15} /></button>}
+          {onEmitir && <button className={`${btnGhost} !px-3 max-sm:hidden`} onClick={() => onEmitir(c)}><Plus size={15} /> Nota</button>}
+          </div>
         ))}
+        {lista?.length > limite && (
+          <div className="p-4 text-center"><button className={btnGhost} onClick={() => setLimite((l) => l + 200)}>Mostrar mais ({lista.length - limite} restantes)</button></div>
+        )}
         {lista && !lista.length && <div className="p-8 text-center text-sm text-slate-400">Nenhum cliente encontrado.</div>}
       </div>
       {editando !== undefined && (
-        <Modal title={editando ? editando.nome : 'Novo cliente'} onClose={() => setEditando(undefined)} wide>
+        <Modal title={editando ? editando.nome : 'Novo cliente'} onClose={() => setEditando(undefined)} wide seguro>
           <ClienteForm cliente={editando} onError={onError} onCancel={() => setEditando(undefined)} onSaved={() => { setEditando(undefined); load(); }} />
         </Modal>
       )}
@@ -1574,7 +2032,7 @@ export function Produtos({ onError }) {
         {lista && !lista.length && <div className="p-8 text-center text-sm text-slate-400">Nenhum produto. Importe do C&K em Configurar ou cadastre aqui.</div>}
       </div>
       {editando !== undefined && (
-        <Modal title={editando ? editando.descricao : 'Novo produto'} onClose={() => setEditando(undefined)} wide>
+        <Modal title={editando ? editando.descricao : 'Novo produto'} onClose={() => setEditando(undefined)} wide seguro>
           <ProdutoForm produto={editando} onError={onError} onCancel={() => setEditando(undefined)} onSaved={() => { setEditando(undefined); load(); }} />
         </Modal>
       )}
@@ -1658,7 +2116,9 @@ function LogoConfig({ config, onSaved, onError, toast }) {
 
 /* ------------------------------------------------------------------ Configurar */
 
-export function Configurar({ config, onSaved, onError, toast }) {
+const INUTILIZAR_MOTIVO = 'Número pulado na sequência, nota não emitida';
+
+export function Configurar({ config, inutilizar, onSaved, onError, toast }) {
   const [busy, setBusy] = useState('');
   const [senha, setSenha] = useState('');
   const fileRef = useRef(null);
@@ -1668,7 +2128,24 @@ export function Configurar({ config, onSaved, onError, toast }) {
   const [infCpl, setInfCpl] = useState(config.inf_cpl);
   const [pag, setPag] = useState(config.pagamento_padrao);
   const [sefaz, setSefaz] = useState(null);
-  const [inut, setInut] = useState({ serie: String(config.serie), inicio: '', fim: '', justificativa: '' });
+  const [inut, setInut] = useState(
+    inutilizar
+      ? { serie: String(inutilizar.serie), inicio: String(inutilizar.numero), fim: '', justificativa: 'Nota recusada pela SEFAZ e não reenviada' }
+      : { serie: String(config.serie), inicio: '', fim: '', justificativa: '' }
+  );
+  const [pulados, setPulados] = useState([]);
+  const [feitas, setFeitas] = useState([]);
+  const inutRef = useRef(null);
+  const carregarNumeros = useCallback(() => {
+    nfeApi.numerosPulados().then((r) => setPulados(r.faixas)).catch(() => {});
+    nfeApi.inutilizacoes().then((l) => setFeitas(l.filter((i) => i.protocolo && i.ambiente === config.ambiente))).catch(() => {});
+  }, [config.ambiente]);
+  useEffect(() => {
+    carregarNumeros();
+  }, [carregarNumeros, config.serie]);
+  useEffect(() => {
+    if (inutilizar) inutRef.current?.scrollIntoView({ block: 'center' });
+  }, [inutilizar]);
   const [chave, setChave] = useState('');
   const [consulta, setConsulta] = useState(null);
   const [progresso, setProgresso] = useState('');
@@ -1828,9 +2305,21 @@ export function Configurar({ config, onSaved, onError, toast }) {
         )}
       </section>
 
-      <section className={`${card} p-5 space-y-3`}>
+      <section ref={inutRef} className={`${card} p-5 space-y-3 ${inutilizar ? 'ring-2 ring-sun-300' : ''}`}>
         <h3 className="font-extrabold text-brand-950 flex items-center gap-2"><Hash size={17} /> Inutilizar números</h3>
         <p className="text-sm text-slate-500">Para números que foram pulados e nunca viraram nota. A SEFAZ exige que eles sejam inutilizados.</p>
+        {pulados.length > 0 && (
+          <div className="rounded-2xl bg-sun-100 text-yellow-800 px-4 py-3 text-sm font-semibold">
+            Pulados na série {config.serie} (clique para preencher):
+            <div className="flex flex-wrap gap-2 mt-2">
+              {pulados.map((f) => (
+                <button key={f.inicio} className="rounded-full bg-white px-3 py-1 text-xs font-extrabold text-brand-950" onClick={() => setInut({ serie: String(config.serie), inicio: String(f.inicio), fim: String(f.fim), justificativa: inut.justificativa || INUTILIZAR_MOTIVO })}>
+                  {f.inicio === f.fim ? f.inicio : `${f.inicio} a ${f.fim}`}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <div className="grid grid-cols-3 gap-2">
           <div><label className={label}>Série</label><input className={input} value={inut.serie} onChange={(e) => setInut({ ...inut, serie: e.target.value })} /></div>
           <div><label className={label}>Do nº</label><input className={input} value={inut.inicio} onChange={(e) => setInut({ ...inut, inicio: e.target.value })} /></div>
@@ -1843,10 +2332,24 @@ export function Configurar({ config, onSaved, onError, toast }) {
           const r = await nfeApi.inutilizar({ serie: Number(inut.serie), inicio: Number(inut.inicio), fim: Number(fim), justificativa: inut.justificativa });
           toast(`Inutilizado. Protocolo ${r.protocolo}.`, 'success');
           setInut({ ...inut, inicio: '', fim: '', justificativa: '' });
+          carregarNumeros();
           onSaved();
         })}>
           {busy === 'inut' ? <LoaderCircle size={15} className="animate-spin" /> : <Ban size={15} />} Inutilizar
         </button>
+        {feitas.length > 0 && (
+          <details className="text-sm">
+            <summary className="cursor-pointer font-bold text-slate-600">Já inutilizados ({feitas.length})</summary>
+            <ul className="mt-2 divide-y divide-black/5">
+              {feitas.map((i) => (
+                <li key={i.id} className="py-2">
+                  <span className="font-bold text-brand-950">Série {i.serie} · {i.numero_ini === i.numero_fim ? i.numero_ini : `${i.numero_ini} a ${i.numero_fim}`}</span>
+                  <span className="block text-xs text-slate-500">{fmtData(i.created_at)} · protocolo {i.protocolo}{i.created_by ? ` · ${i.created_by}` : ''}</span>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
       </section>
 
       <section className={`${card} p-5 space-y-3`}>
@@ -1922,6 +2425,31 @@ export default function Notas({ onAuthError }) {
   const [aberta, setAberta] = useState(null);
   const [inicial, setInicial] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [cliente, setCliente] = useState(null); // filtro "notas deste cliente"
+  const [inutilizar, setInutilizar] = useState(null);
+  const [vez, setVez] = useState(0); // troca a chave da tela de emitir para recomeçar
+
+  const irPara = useCallback((id) => {
+    setSub(id);
+    setInicial(null);
+    setInutilizar(null);
+  }, []);
+  const onNova = useCallback(() => irPara('emitir'), [irPara]);
+  const onLimparCliente = useCallback(() => setCliente(null), []);
+  // Começa a emissão já preenchida; se havia outra nota pela metade, pergunta antes.
+  const preencher = (dados) => {
+    if (dados.tipo !== 'corrigir' && lerRascunho() && !confirm('Tem uma nota começada e não emitida. Descartar e começar esta?')) return;
+    setAberta(null);
+    setInicial(dados);
+    setVez((v) => v + 1);
+    setSub('emitir');
+  };
+  const copiar = async (n) => preencher({ tipo: 'copiar', nota: n, ...(await nfeApi.copiaNota(n.id)), inf_cpl: undefined });
+  const historico = (c) => {
+    setAberta(null);
+    setCliente(c);
+    irPara('notas');
+  };
 
   const refresh = useCallback(() => {
     setRefreshKey((k) => k + 1);
@@ -1933,6 +2461,7 @@ export default function Notas({ onAuthError }) {
   if (!config) return null;
 
   const semCert = !config.has_cert;
+  const venceEm = config.cert ? Math.ceil((new Date(config.cert.valido_ate) - Date.now()) / 864e5) : null;
   return (
     <div className="h-full overflow-y-auto p-4 sm:p-6 animate-fade-up">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
@@ -1942,19 +2471,22 @@ export default function Notas({ onAuthError }) {
             NF-e emitida direto na SEFAZ RS · {config.ambiente === 1 ? <span className="text-flame-600">produção</span> : <span className="text-yellow-600">homologação (teste)</span>} · série {config.serie}
           </p>
         </div>
+        <div className="flex flex-wrap items-center gap-2 max-w-full">
         <div className="flex gap-1 rounded-2xl bg-white border border-black/5 p-1 shadow-sm overflow-x-auto">
-          {SUBTABS.map(({ id, label: l, Icon }) => (
+          {SUBTABS.filter((t) => t.id !== 'emitir').map(({ id, label: l, Icon }) => (
             <button
               key={id}
-              onClick={() => {
-                setSub(id);
-                if (id !== 'emitir') setInicial(null);
-              }}
+              onClick={() => (id === 'emitir' && sub === 'emitir' ? null : irPara(id))}
+              aria-current={sub === id ? 'page' : undefined}
               className={`flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-bold whitespace-nowrap ${sub === id ? 'bg-brand-500/15 text-brand-700' : 'text-slate-500 hover:text-brand-900'}`}
             >
               <Icon size={15} /> {l}
             </button>
           ))}
+        </div>
+        <button className={`${btnPrimary} rounded-2xl py-3 ${sub === 'emitir' ? 'ring-4 ring-brand-500/30' : ''}`} title="Atalho: N" onClick={() => sub !== 'emitir' && irPara('emitir')}>
+          <Plus size={16} /> Nova nota
+        </button>
         </div>
       </div>
 
@@ -1964,55 +2496,63 @@ export default function Notas({ onAuthError }) {
         </button>
       )}
 
+      {!semCert && venceEm <= 30 && sub !== 'config' && (
+        <button onClick={() => irPara('config')} className="w-full text-left mb-4 rounded-2xl bg-sun-100 text-yellow-800 px-4 py-3 text-sm font-semibold">
+          {venceEm > 0 ? `O certificado digital vence em ${venceEm} ${venceEm === 1 ? 'dia' : 'dias'}. Peça o novo para a contadora e envie aqui.` : 'O certificado digital venceu: sem ele não dá para emitir. Clique para enviar o novo.'}
+        </button>
+      )}
+
       {sub === 'notas' && (
         <Lista
-          config={config}
-          onAbrir={setAberta}
-          onNova={() => {
-            setInicial(null);
-            setSub('emitir');
-          }}
-          refreshKey={refreshKey}
-          onError={onError}
+          config={config} cliente={cliente} onLimparCliente={onLimparCliente} refreshKey={refreshKey} onError={onError} toast={toast}
+          onAbrir={(id, acao) => setAberta({ id, acao })} onNova={onNova} onCopiar={copiar} onMudou={refresh}
         />
       )}
       {sub === 'emitir' && (
         <Emitir
-          key={inicial ? `${inicial.tipo}-${inicial.nota?.id}` : 'nova'}
+          key={vez}
           config={config}
           inicial={inicial}
           onError={onError}
           toast={toast}
-          onEmitida={(n) => {
-            setInicial(null);
+          onMudou={refresh}
+          onVerNotas={() => {
             refresh();
-            setSub('notas');
-            setAberta(n.id);
+            irPara('notas');
+          }}
+          onRecomecar={() => {
+            guardarRascunho(null);
+            setInicial(null);
+            setVez((v) => v + 1);
+          }}
+          onEmitida={(n) => {
+            refresh();
+            irPara('notas');
+            setAberta({ id: n.id });
           }}
         />
       )}
-      {sub === 'clientes' && <Clientes onError={onError} />}
+      {sub === 'clientes' && <Clientes onError={onError} onHistorico={historico} onEmitir={(c) => preencher({ tipo: 'cliente', cliente: c })} />}
       {sub === 'produtos' && <Produtos onError={onError} />}
-      {sub === 'config' && <Configurar config={config} onSaved={refresh} onError={onError} toast={toast} />}
+      {sub === 'config' && <Configurar config={config} inutilizar={inutilizar} onSaved={refresh} onError={onError} toast={toast} />}
 
       {aberta && (
         <NotaModal
-          id={aberta}
+          key={aberta.id}
+          id={aberta.id}
+          acaoInicial={aberta.acao}
           onClose={() => setAberta(null)}
           onChanged={refresh}
           onError={onError}
           toast={toast}
-          onCorrigir={(n) => {
+          onHistorico={historico}
+          onInutilizar={(n) => {
             setAberta(null);
-            setInicial({ tipo: 'corrigir', nota: n, itens: n.dados?.itens, pagamento: n.dados?.pagamento, frete: n.dados?.frete, inf_cpl: n.dados?.inf_cpl });
-            setSub('emitir');
+            irPara('config');
+            setInutilizar({ serie: n.serie, numero: n.numero });
           }}
-          onCopiar={async (n) => {
-            const c = await nfeApi.copiaNota(n.id);
-            setAberta(null);
-            setInicial({ tipo: 'copiar', nota: n, ...c, inf_cpl: undefined });
-            setSub('emitir');
-          }}
+          onCorrigir={(n) => preencher({ tipo: 'corrigir', nota: n, itens: n.dados?.itens, pagamento: n.dados?.pagamento, frete: n.dados?.frete, inf_cpl: n.dados?.inf_cpl })}
+          onCopiar={copiar}
         />
       )}
     </div>
