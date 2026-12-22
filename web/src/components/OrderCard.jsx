@@ -21,8 +21,10 @@ function OrderCard({ order, dragging, onOpen, onAvancar }) {
 
   return (
     <div
+      data-pedido={order.id}
+      data-etapa={order.status}
       onClick={() => onOpen(order)}
-      className={`group bg-white rounded-2xl p-3.5 border border-black/5 cursor-pointer select-none transition-[box-shadow,border-color,transform] duration-200 hover:shadow-lg hover:shadow-black/5 hover:border-brand-300 ${
+      className={`group relative bg-white rounded-2xl p-3.5 border border-black/5 cursor-pointer select-none transition-[box-shadow,border-color,transform] duration-200 hover:shadow-lg hover:shadow-black/5 hover:border-brand-300 ${
         dragging ? 'shadow-2xl shadow-brand-900/20 ring-2 ring-brand-400 rotate-2 scale-[1.03]' : 'shadow-sm'
       }`}
     >

@@ -432,6 +432,99 @@ select:focus-visible {
   animation: railIn 0.7s var(--ease-out) backwards;
 }
 
+/* Pedido que chegou ou mudou de etapa: um anel que aparece e some. */
+[data-chegou]::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  border: 2px solid var(--ink);
+  pointer-events: none;
+  animation: chegou 1.8s ease-out both;
+}
+@keyframes chegou {
+  0% {
+    opacity: 0;
+  }
+  15%,
+  45% {
+    opacity: 0.75;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* Número que rola (Contador.jsx). */
+.contador {
+  display: inline-grid;
+  overflow: clip;
+  vertical-align: bottom;
+  --rola: 80%;
+}
+.contador.desce {
+  --rola: -80%;
+}
+.contador > span {
+  grid-area: 1 / 1;
+  justify-self: center;
+}
+.contador > .entra {
+  animation: contadorEntra 0.28s var(--ease-out) backwards;
+}
+.contador > .sai {
+  animation: contadorSai 0.2s ease-out both;
+}
+@keyframes contadorEntra {
+  from {
+    opacity: 0;
+    transform: translateY(var(--rola));
+  }
+}
+@keyframes contadorSai {
+  to {
+    opacity: 0;
+    transform: translateY(calc(var(--rola) * -1));
+  }
+}
+
+/* Cartão que vira a janela do pedido e volta (movimento.js). */
+::view-transition {
+  pointer-events: none;
+}
+::view-transition-group(*) {
+  animation-duration: 0.3s;
+  animation-timing-function: var(--ease-out);
+}
+::view-transition-image-pair(pedido) {
+  overflow: clip;
+  border-radius: 1.5rem;
+  background: var(--surface);
+}
+::view-transition-old(pedido),
+::view-transition-new(pedido) {
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+/* Animações próprias: a padrão soma as duas imagens com o fundo e deixa tudo branco. */
+::view-transition-old(pedido) {
+  animation: pedidoSai 0.12s linear both;
+}
+::view-transition-new(pedido) {
+  animation: pedidoEntra 0.18s 0.04s linear both;
+}
+@keyframes pedidoSai {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes pedidoEntra {
+  from {
+    opacity: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -466,14 +559,28 @@ select:focus-visible {
   .dark .nav-item:hover {
     background: rgb(255 255 255 / 0.07);
   }
+  /* O fundo do item ativo é a .nav-pilula, que desliza por trás dele. */
   .nav-item.is-active,
   .dark .nav-item.is-active:hover {
-    background: var(--ink);
+    background: none;
     color: var(--surface);
-    box-shadow: 0 4px 10px -6px rgb(10 10 11 / 0.5);
   }
   .dark .nav-item.is-active {
     color: #0a0a0b;
+  }
+  .nav-pilula {
+    position: absolute;
+    top: 0;
+    left: 0.75rem;
+    right: 0.75rem;
+    height: 2.25rem;
+    border-radius: 999px;
+    background: var(--ink);
+    box-shadow: 0 4px 10px -6px rgb(10 10 11 / 0.5);
+    opacity: 0;
+    transition: transform 0.38s var(--ease-out);
+  }
+  .dark .nav-pilula {
     box-shadow: none;
   }
   .nav-item:active {

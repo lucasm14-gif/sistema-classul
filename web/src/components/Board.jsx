@@ -1,11 +1,13 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { DragDropContext, Droppable, Draggable } from '@hello-pangea/dnd';
 import { Archive, CloudOff, Plus, MessageCircle, RefreshCw, Search, X } from 'lucide-react';
 import { api, getUser } from '../api';
 import { COLUMNS, formatBRL, parseBRL } from '../constants';
 import { FILTROS, combina, porEntrega, quitado, resolvido } from '../pedidos';
+import { abrirPedido, animarMudancas, fecharPedido, fotografar } from '../movimento';
 import { useCelular } from '../useCelular';
 import { usePolling } from '../usePolling';
+import Contador from './Contador';
 import OrderCard from './OrderCard';
 import OrderModal from './OrderModal';
 import UpcomingDeliveries from './UpcomingDeliveries';
@@ -43,6 +45,20 @@ export default function Board({ onAuthError }) {
   const versao = useRef(0);
   const conhecidos = useRef(null);
 
+  // Movimento: guarda onde os cartões estavam antes da mudança e, com a lista nova na
+  // tela, leva cada um até o lugar novo. Sem foto (arrastar, por exemplo), nada se move.
+  const atuais = useRef(orders);
+  atuais.current = orders;
+  const foto = useRef(null);
+  const arrastando = useRef(false);
+  const prepararMovimento = useCallback((animar = true) => {
+    foto.current = animar && !arrastando.current && conhecidos.current ? fotografar() : null;
+  }, []);
+  useLayoutEffect(() => {
+    animarMudancas(foto.current);
+    foto.current = null;
+  }, [orders]);
+
   const load = useCallback(
     async ({ silent = false } = {}) => {
       if (silent && ocupado.current) return;
@@ -52,8 +68,11 @@ export default function Board({ onAuthError }) {
         const lista = await api.listOrders();
         if (v !== versao.current || (silent && ocupado.current)) return;
         const novos = conhecidos.current ? lista.filter((o) => !conhecidos.current.has(o.id) && o.created_by !== getUser()) : [];
+        if (JSON.stringify(atuais.current) !== JSON.stringify(lista)) {
+          prepararMovimento();
+          setOrders(lista);
+        }
         conhecidos.current = new Set(lista.map((o) => o.id));
-        setOrders((prev) => (JSON.stringify(prev) === JSON.stringify(lista) ? prev : lista));
         setFalha('');
         if (novos.length === 1) toast(`Pedido novo: ${novos[0].order_number}, ${novos[0].customer_name}`, 'info', 8000);
         else if (novos.length) toast(`${novos.length} pedidos novos no quadro.`, 'info', 8000);
@@ -65,9 +84,9 @@ export default function Board({ onAuthError }) {
         if (!silent) setLoading(false);
       }
     },
-    [onAuthError, toast]
+    [onAuthError, prepararMovimento, toast]
   );
-  usePolling(load, 45000);
+  usePolling(load, 20000);
 
   // Outra parte do sistema (busca geral) mexeu num pedido.
   useEffect(() => {
@@ -91,13 +110,15 @@ export default function Board({ onAuthError }) {
   }, []);
 
   // Troca o pedido na lista sem perder o que só a listagem traz (anexos e nota).
-  const aplicar = useCallback((order) => {
+  const aplicar = useCallback((order, animar = true) => {
     versao.current += 1;
+    prepararMovimento(animar);
     conhecidos.current?.add(order.id);
     setOrders((prev) => (prev.some((o) => o.id === order.id) ? prev.map((o) => (o.id === order.id ? { ...o, ...order } : o)) : [...prev, order]));
-  }, []);
+  }, [prepararMovimento]);
   const tirar = (id) => {
     versao.current += 1;
+    prepararMovimento();
     setOrders((prev) => prev.filter((o) => o.id !== id));
   };
 
@@ -117,9 +138,9 @@ export default function Board({ onAuthError }) {
   );
 
   const mover = useCallback(
-    async (order, status) => {
+    async (order, status, animar = true) => {
       ocupado.current += 1;
-      aplicar({ ...order, status });
+      aplicar({ ...order, status }, animar);
       try {
         const resultado = await api.moveOrder(order.id, status);
         aplicar(resultado.order);
@@ -136,9 +157,10 @@ export default function Board({ onAuthError }) {
 
   const onDragEnd = ({ draggableId, destination, source }) => {
     ocupado.current -= 1;
+    arrastando.current = false;
     if (!destination || destination.droppableId === source.droppableId) return;
     const order = orders.find((o) => o.id === Number(draggableId));
-    if (order) mover(order, destination.droppableId);
+    if (order) mover(order, destination.droppableId, false); // a mão já levou o cartão
   };
 
   // No toque é fácil errar: confirma antes das etapas que avisam o cliente.
@@ -150,11 +172,19 @@ export default function Board({ onAuthError }) {
     [mover]
   );
 
-  const abrir = useCallback((order) => setModal(order), []);
+  const abrir = useCallback((order) => abrirPedido(order.id, () => setModal(order)), []);
+  const fechar = () => fecharPedido(modal?.id, () => setModal(null));
 
   const handleSaved = (order, isNew) => {
-    setModal(null);
-    aplicar(order);
+    // a janela encolhe até o cartão, já no lugar certo
+    fecharPedido(
+      order.id,
+      () => {
+        setModal(null);
+        aplicar(order, false);
+      },
+      { mostrar: isNew }
+    );
     toast(isNew ? `Pedido ${order.order_number} criado.` : `Pedido ${order.order_number} atualizado.`, 'success');
   };
 
@@ -189,6 +219,10 @@ export default function Board({ onAuthError }) {
   const abertos = orders.filter((o) => o.status !== 'entregue').length;
   const devido = soma(orders.filter((o) => !quitado(o)));
 
+  // Rola quando muda, mas não na primeira carga (a troca de `key` recomeça parado).
+  const carregou = !loading || orders.length > 0;
+  const numero = (n, texto) => <Contador key={carregou ? 'pronto' : 'carga'} n={n} texto={texto} />;
+
   const limpar = () => {
     setFiltro(null);
     setSearch('');
@@ -217,8 +251,8 @@ export default function Board({ onAuthError }) {
         <div className="w-full md:w-auto">
           <h2 className="text-xl font-extrabold tracking-tight text-brand-950">Pedidos</h2>
           <p className="text-[13px] font-medium text-slate-500 tabular-nums">
-            {loading && !orders.length ? 'Carregando…' : `${abertos} em aberto`}
-            {devido > 0 && ` · ${reais(devido)} em pedidos não quitados`}
+            {carregou ? <>{numero(abertos)} em aberto</> : 'Carregando…'}
+            {devido > 0 && <> · {numero(devido, reais(devido))} em pedidos não quitados</>}
           </p>
         </div>
 
@@ -274,7 +308,7 @@ export default function Board({ onAuthError }) {
                   : 'bg-white text-slate-600 border-black/5 hover:border-brand-300'
               }`}
             >
-              {f.label} <span className="tabular-nums opacity-70">{n}</span>
+              {f.label} <span className="tabular-nums opacity-70">{numero(n)}</span>
             </button>
           );
         })}
@@ -309,7 +343,7 @@ export default function Board({ onAuthError }) {
                   etapa === col.id ? 'bg-brand-600 text-white border-transparent' : 'bg-white text-slate-600 border-black/5'
                 }`}
               >
-                <span className="block text-base font-extrabold tabular-nums">{col.cards.length}</span>
+                <span className="block text-base font-extrabold tabular-nums">{numero(col.cards.length)}</span>
                 {col.curto}
               </button>
             ))}
@@ -330,7 +364,10 @@ export default function Board({ onAuthError }) {
         </>
       ) : (
         <>
-          <DragDropContext onDragStart={() => (ocupado.current += 1)} onDragEnd={onDragEnd}>
+          <DragDropContext onDragStart={() => {
+              ocupado.current += 1;
+              arrastando.current = true;
+            }} onDragEnd={onDragEnd}>
             <div className="flex-1 min-h-[24rem] overflow-x-auto px-4 sm:px-6 pb-4">
               <div className="grid grid-cols-4 gap-4 min-w-[1040px] h-full">
                 {colunas.map((col) => (
@@ -338,14 +375,14 @@ export default function Board({ onAuthError }) {
                     <div className="flex items-center gap-2 px-4 py-3.5">
                       <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${col.color}`} />
                       <h3 className="font-extrabold text-[13px] tracking-tight text-brand-950 truncate">{col.title}</h3>
-                      <span className={`text-[11px] font-extrabold px-2 py-0.5 rounded-full tabular-nums ${col.badge}`}>{col.cards.length}</span>
+                      <span className={`text-[11px] font-extrabold px-2 py-0.5 rounded-full tabular-nums ${col.badge}`}>{numero(col.cards.length)}</span>
                       {col.whatsapp && (
                         <span title="Ao soltar um pedido aqui, o cliente recebe o aviso automático no WhatsApp" className="text-slate-400">
                           <MessageCircle size={13} />
                         </span>
                       )}
                       {col.cards.length > 0 && col.id !== 'entregue' && (
-                        <span className="ml-auto text-[11px] font-medium text-slate-400 tabular-nums whitespace-nowrap">{reais(soma(col.cards))}</span>
+                        <span className="ml-auto text-[11px] font-medium text-slate-400 tabular-nums whitespace-nowrap">{numero(soma(col.cards), reais(soma(col.cards)))}</span>
                       )}
                     </div>
                     {col.id === 'entregue' && botaoArquivar}
@@ -354,6 +391,7 @@ export default function Board({ onAuthError }) {
                         <div
                           ref={provided.innerRef}
                           {...provided.droppableProps}
+                          data-coluna={col.id}
                           className={`flex-1 overflow-y-auto px-2.5 pb-2.5 space-y-2.5 rounded-b-3xl transition-colors ${
                             snapshot.isDraggingOver ? 'bg-brand-100/60' : ''
                           }`}
@@ -391,7 +429,7 @@ export default function Board({ onAuthError }) {
         <OrderModal
           order={modal === 'new' ? null : modal}
           onClose={() => {
-            setModal(null);
+            fechar();
             load({ silent: true }); // anexos incluídos dentro do pedido
           }}
           onSaved={handleSaved}

@@ -351,6 +351,7 @@ function PedidoAberto({ order, modelo, onClose, onSaved, onMoved, onDeleted, onA
     >
       <div
         role="dialog"
+        data-janela-pedido=""
         aria-modal="true"
         aria-label={isNew ? 'Novo pedido' : `Pedido ${order.order_number}`}
         className="bg-white rounded-[1.75rem] shadow-2xl w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden animate-fade-up"

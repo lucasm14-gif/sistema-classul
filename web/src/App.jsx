@@ -4,6 +4,7 @@ import Board from './components/Board';
 import Login from './components/Login';
 import { IdealMark } from './ideal/mark';
 import UserPicker from './components/UserPicker';
+import PilulaMenu from './components/PilulaMenu';
 import { ToastProvider } from './components/Toast';
 import { getToken, clearToken, sairDoSistema, AuthError } from './api';
 import { isDark, toggleTheme } from './theme';
@@ -238,7 +239,8 @@ export default function App() {
               </div>
             </div>
 
-            <nav aria-label="Menu" className="mt-4 flex-1 min-h-0 overflow-y-auto flex flex-col px-3 [scrollbar-width:none]">
+            <nav aria-label="Menu" className="relative mt-4 flex-1 min-h-0 overflow-y-auto flex flex-col px-3 [scrollbar-width:none]">
+              <PilulaMenu aba={tab} />
               {GRUPOS.map((g, i) => (
                 <div key={g.nome} role="group" aria-label={g.nome} className={i ? 'mt-2 pt-2 border-t border-black/5 xl:mt-0 xl:pt-0 xl:border-0' : ''}>
                   <p className="hidden xl:block px-4 pt-3 pb-1 text-[11px] font-medium text-slate-400">{g.nome}</p>
