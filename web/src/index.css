@@ -645,8 +645,11 @@ select:focus-visible {
   --viz-barra-forte: #0a0a0b;
   --viz-comparacao: #9a9a96;
   --viz-superficie: #ffffff;
+  --viz-fundo: #dcdcd8;
+  --viz-demais-texto: #14100a;
 }
-.dark {
+.dark,
+.ink {
   --viz-1: #3987e5;
   --viz-2: #d95926;
   --viz-3: #199e70;
@@ -660,6 +663,92 @@ select:focus-visible {
   --viz-barra-forte: #ffffff;
   --viz-comparacao: #77777c;
   --viz-superficie: #151517;
+  --viz-fundo: #3a3a3f;
+  --viz-demais-texto: #ffffff;
+}
+.ink {
+  --viz-superficie: #0b0b0c;
+}
+
+/* Entradas: crescem do chão, são desenhadas ou surgem, só quando o cartão aparece na tela
+   (Secao). Depois, trocar de período faz as barras deslizarem até o valor novo. */
+.grafico:focus {
+  outline: none;
+}
+.grafico:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 4px;
+  border-radius: 12px;
+}
+.barra {
+  transition: transform 0.5s var(--ease-out), opacity 0.3s;
+  animation: barraSobe 0.65s var(--ease-out) backwards;
+}
+.barra-grupo {
+  transition: opacity 0.18s;
+}
+.faixa {
+  transition: transform 0.14s ease-out, opacity 0.18s;
+}
+.traco {
+  stroke-dasharray: 1;
+  animation: tracoDesenha 0.9s var(--ease-out) backwards;
+}
+.mancha {
+  animation: surge 0.5s 0.35s ease-out backwards;
+  transition: opacity 0.15s;
+}
+.cresce {
+  transform-origin: left;
+  transition: transform 0.5s var(--ease-out);
+  animation: cresceX 0.7s var(--ease-out) backwards;
+}
+.parte {
+  transition: flex-grow 0.5s var(--ease-out), opacity 0.2s;
+}
+.troca {
+  animation: fadeUp 0.3s var(--ease-out) backwards;
+}
+.segmento-pilula {
+  opacity: 0;
+  transition: transform 0.32s var(--ease-out), width 0.32s var(--ease-out);
+}
+.dica {
+  background: var(--surface);
+  transition: transform 0.14s ease-out;
+  animation: surge 0.12s ease-out;
+}
+/* Texto sobre as barras: um contorno da cor do cartão mantém legível. */
+.contorno {
+  paint-order: stroke;
+  stroke: var(--viz-superficie);
+  stroke-width: 3px;
+}
+.secao[data-visto='0'] :is(.barra, .traco, .mancha, .cresce) {
+  animation-play-state: paused;
+}
+@keyframes barraSobe {
+  from {
+    transform: translateY(var(--chao));
+  }
+}
+@keyframes tracoDesenha {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes surge {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes cresceX {
+  from {
+    transform: scaleX(0);
+  }
 }
 
 /* ------------------------------ Celular ------------------------------------ */

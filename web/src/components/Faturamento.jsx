@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  CircleDollarSign, FileText, TrendingUp, TrendingDown, Ban, Package, Ruler, Users, MapPin, Wallet, Layers, Boxes,
+  CircleDollarSign, FileText, ReceiptText, TrendingUp, TrendingDown, Ban, Package, Ruler, Users, MapPin, Wallet, Layers, Boxes,
   LoaderCircle, Search, ChevronLeft, ChevronRight, X, CalendarDays, Filter, Download, ArrowLeft, UserPlus, CalendarRange
 } from 'lucide-react';
 import { faturamentoApi } from '../api';
 import { useToast } from './Toast';
+import { BarraPartes, Barras, Faisca, Linhas, NumeroAnimado, Secao } from './graficos';
 
 // ------------------------------------------------------------------ formatos
 
@@ -82,28 +83,17 @@ const CORES_CATEGORIA = {
 const corCategoria = (c) => CORES_CATEGORIA[c] || 'var(--viz-demais)';
 const corAno = (ano) => `var(--viz-${(((Number(ano) - 2024) % 8) + 8) % 8 + 1})`;
 
-// Escala "redonda" para o eixo.
-function escala(max, n = 4) {
-  if (max <= 0) return { topo: 1, passos: [0, 1] };
-  const bruto = max / n;
-  const pot = 10 ** Math.floor(Math.log10(bruto));
-  const passo = [1, 2, 2.5, 5, 10].map((m) => m * pot).find((s) => s >= bruto) || 10 * pot;
-  const topo = Math.ceil(max / passo) * passo;
-  return { topo, passos: Array.from({ length: Math.round(topo / passo) + 1 }, (_, i) => i * passo) };
-}
+// Tinta do texto dentro de cada cor (claro ou escuro, conforme o fundo).
+const TEXTO_CATEGORIA = { Placas: '#fff', 'Crachás': '#fff', 'Quadros e molduras': '#fff', Demais: 'var(--viz-demais-texto)' };
 
-function useLargura() {
-  const ref = useRef(null);
-  const [w, setW] = useState(640);
-  useLayoutEffect(() => {
-    if (!ref.current) return undefined;
-    setW(ref.current.getBoundingClientRect().width || 640);
-    const ro = new ResizeObserver(([e]) => setW(e.contentRect.width));
-    ro.observe(ref.current);
-    return () => ro.disconnect();
-  }, []);
-  return [ref, w];
-}
+// O ponto da série já começou? (o resto do mês ainda não aconteceu)
+const jaComecou = (chave, g, hoje) => chave <= (g === 'ano' ? hoje.slice(0, 4) : g === 'mes' ? hoje.slice(0, 7) : hoje);
+
+const diasUteis = (de, ate) => {
+  let n = 0;
+  for (let d = de; d <= ate; d = addDias(d, 1)) if (![0, 6].includes(new Date(`${d}T12:00:00Z`).getUTCDay())) n += 1;
+  return n;
+};
 
 // ------------------------------------------------------------------ peças visuais
 
@@ -124,15 +114,40 @@ function Cabecalho({ icon: Icon, titulo, dica, children }) {
 }
 
 function Segmentos({ opcoes, valor, onChange, pequeno }) {
+  const ref = useRef(null);
+  // A pílula branca é uma só e desliza até a opção escolhida.
+  useLayoutEffect(() => {
+    const caixa = ref.current;
+    const pilula = caixa.firstElementChild;
+    const posicionar = (deslizar) => {
+      const b = caixa.querySelector('[aria-pressed="true"]');
+      pilula.style.transition = deslizar && pilula.dataset.pronta ? '' : 'none';
+      pilula.style.opacity = b ? 1 : 0;
+      if (!b) return;
+      pilula.style.width = `${b.offsetWidth}px`;
+      pilula.style.height = `${b.offsetHeight}px`;
+      pilula.style.transform = `translate(${b.offsetLeft}px, ${b.offsetTop}px)`;
+      pilula.dataset.pronta = '1';
+    };
+    posicionar(true);
+    let primeira = true;
+    const ro = new ResizeObserver(() => {
+      if (!primeira) posicionar(false);
+      primeira = false;
+    });
+    ro.observe(caixa);
+    return () => ro.disconnect();
+  }, [valor, opcoes.length]);
   return (
-    <div className="inline-flex bg-black/[0.04] rounded-full p-0.5 flex-wrap">
+    <div ref={ref} className="relative inline-flex bg-black/[0.04] rounded-[1.1rem] p-0.5 flex-wrap">
+      <span aria-hidden="true" className="segmento-pilula absolute top-0 left-0 rounded-full bg-white shadow-sm" />
       {opcoes.map(([v, l]) => (
         <button
           key={v}
           onClick={() => onChange(v)}
           aria-pressed={valor === v}
-          className={`rounded-full font-bold transition-colors ${pequeno ? 'px-2.5 py-1 text-[11px]' : 'px-3 py-1.5 text-xs'} ${
-            valor === v ? 'bg-white text-brand-800 shadow-sm' : 'text-slate-500 hover:text-brand-800'
+          className={`relative rounded-full font-bold transition-colors ${pequeno ? 'px-2.5 py-1 text-[11px]' : 'px-3 py-1.5 text-xs'} ${
+            valor === v ? 'text-brand-950' : 'text-slate-500 hover:text-brand-800'
           }`}
         >
           {l}
@@ -142,19 +157,83 @@ function Segmentos({ opcoes, valor, onChange, pequeno }) {
   );
 }
 
-function Tile({ icon: Icon, label, value, sub, tone = 'brand' }) {
-  const tones = { brand: 'bg-brand-100 text-brand-700', slate: 'bg-black/[0.04] text-slate-500', amber: 'bg-sun-100 text-yellow-700' };
+function Tile({ icon: Icon, label, value, sub, children }) {
   return (
-    <div className={`${card} p-5 min-w-0`}>
-      <div className="flex items-center gap-2 mb-3">
-        <span className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${tones[tone]}`}>
-          <Icon size={15} />
-        </span>
-        <p className="text-[11px] font-extrabold text-slate-400 uppercase tracking-widest truncate">{label}</p>
+    <Secao className={`${card} p-5 flex flex-col`}>
+      <p className="flex items-center gap-2 text-xs font-bold text-slate-500">
+        <Icon size={15} strokeWidth={1.8} className="text-slate-400" /> {label}
+      </p>
+      <p className="mt-2 text-[1.75rem] font-extrabold tracking-tight text-brand-950 leading-none truncate">{value}</p>
+      {sub && <div className="text-xs font-semibold text-slate-400 mt-2">{sub}</div>}
+      <div className="mt-auto">{children}</div>
+    </Secao>
+  );
+}
+
+// Destaque do topo: quanto entrou e o ritmo do período contra o ano anterior.
+function Destaque({ dados, nome, nomeAnt, nomePas }) {
+  const r = dados.resumo;
+  const { de, ate, granularidade: g } = dados.filtros;
+  const { hoje } = dados;
+  const { valores, passado } = useMemo(() => {
+    let a = 0;
+    let b = 0;
+    const out = { valores: [], passado: [] };
+    for (const p of dados.serie) {
+      const veio = jaComecou(p.chave, g, hoje);
+      a += p.total;
+      b += p.ano_passado;
+      out.valores.push(veio ? Math.round(a * 100) / 100 : null);
+      out.passado.push(veio ? Math.round(b * 100) / 100 : null);
+    }
+    return out;
+  }, [dados.serie, g, hoje]);
+  // Conta por dias úteis; antes de um quarto do período seria chute.
+  const uteis = r.ate_hoje ? [diasUteis(de, hoje), diasUteis(de, ate)] : null;
+  const previsao = uteis && uteis[0] < uteis[1] && uteis[0] / uteis[1] >= 0.25 && r.total > 0 ? (r.total / uteis[0]) * uteis[1] : 0;
+  const temPassado = r.ano_passado.total > 0;
+  return (
+    <Secao className="ink border rounded-3xl grid grid-cols-1 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] items-center">
+      <div className="p-6 sm:p-7 min-w-0">
+        <p className="text-xs font-bold text-slate-500">Faturado · {nome}</p>
+        <p className="mt-2 text-[clamp(2.4rem,1.6rem+2.6vw,3.6rem)] font-medium tracking-[-0.045em] leading-none text-brand-950 whitespace-nowrap">
+          <NumeroAnimado valor={r.total} fmt={brl0} />
+        </p>
+        <div className="mt-5 space-y-2 text-[13px] font-semibold">
+          <p><Variacao atual={r.total} base={r.anterior.total} rotuloBase={nomeAnt} /></p>
+          {nomePas !== nomeAnt && <p><Variacao atual={r.total} base={r.ano_passado.total} rotuloBase={nomePas} /></p>}
+        </div>
+        {previsao > 0 && (
+          <p className="mt-4 pt-4 border-t border-black/10 text-xs font-medium text-slate-500">
+            Nesse ritmo, fecha perto de <b className="text-brand-950">{brl0(previsao)}</b>
+            <span className="block text-slate-400">estimativa por dias úteis ({uteis[0]} de {uteis[1]})</span>
+          </p>
+        )}
       </div>
-      <p className="text-2xl font-extrabold tracking-tight text-brand-950 leading-none truncate">{value}</p>
-      {sub && <div className="text-xs font-semibold text-slate-400 mt-1.5">{sub}</div>}
-    </div>
+      {dados.serie.length > 1 && (
+        <div className="px-2 sm:px-4 pb-4 lg:py-5 min-w-0">
+          <Legenda
+            itens={[
+              { chave: 'a', rotulo: 'Acumulado no período', cor: 'var(--viz-barra)' },
+              ...(temPassado ? [{ chave: 'b', rotulo: 'Um ano antes', cor: 'var(--viz-comparacao)' }] : [])
+            ]}
+          />
+          <Linhas
+            titulo="Faturamento acumulado no período, comparado com um ano antes"
+            altura={210}
+            desenho={`${de}${ate}${g}`}
+            series={[
+              ...(temPassado ? [{ chave: 'b', rotulo: 'Um ano antes', cor: 'var(--viz-comparacao)', valores: passado }] : []),
+              { chave: 'a', rotulo: 'Este período', cor: 'var(--viz-barra)', valores, grosso: true, area: true }
+            ]}
+            rotulos={dados.serie.map((p) => rotuloPonto(p.chave, g))}
+            fmtEixo={brlCurto}
+            fmtValor={brl0}
+            rotuloDica={(i) => `Até ${rotuloPonto(dados.serie[i].chave, g, true)}`}
+          />
+        </div>
+      )}
+    </Secao>
   );
 }
 
@@ -182,203 +261,10 @@ function Legenda({ itens, onClick }) {
           aria-pressed={onClick ? !i.apagado : undefined}
           className={`flex items-center gap-1.5 text-[11px] font-bold ${i.apagado ? 'text-slate-300' : 'text-slate-500'} ${onClick ? 'hover:text-brand-800' : 'cursor-default'}`}
         >
-          {i.tracejado ? (
-            <svg width="16" height="8" aria-hidden><line x1="0" y1="4" x2="16" y2="4" stroke={i.cor} strokeWidth="2" strokeDasharray="4 3" /></svg>
-          ) : (
-            <span className="w-2.5 h-2.5 rounded-sm" style={{ background: i.apagado ? 'transparent' : i.cor, border: `2px solid ${i.cor}` }} />
-          )}
+          <span className="w-2.5 h-2.5 rounded-[3px] transition-colors" style={{ background: i.apagado ? 'transparent' : i.cor, border: `2px solid ${i.cor}` }} />
           {i.rotulo}
         </button>
       ))}
-    </div>
-  );
-}
-
-function Dica({ x, largura, children }) {
-  const esquerda = x > largura - 200;
-  return (
-    <div
-      className="absolute top-1 z-10 pointer-events-none bg-white border border-black/5 shadow-lg rounded-xl px-3 py-2 text-xs min-w-[160px]"
-      style={esquerda ? { right: Math.max(0, largura - x + 12) } : { left: x + 12 }}
-    >
-      {children}
-    </div>
-  );
-}
-
-/**
- * Barras (simples ou empilhadas) com linha de comparação opcional.
- * dados: [{ chave, rotulo, segs: [{ chave, valor, cor }], comparacao? }]
- */
-function Barras({ dados, altura = 230, fmtEixo, dica, onClick, realce, vazio = 'Nada no período.' }) {
-  const [ref, w] = useLargura();
-  const [hover, setHover] = useState(null);
-  const m = { l: 58, r: 10, t: 12, b: 26 };
-  const pw = Math.max(50, w - m.l - m.r);
-  const ph = altura - m.t - m.b;
-  const n = dados.length || 1;
-  const banda = pw / n;
-  const barW = Math.max(2, Math.min(56, banda * (banda > 14 ? 0.72 : 0.86)));
-  const somaDe = (d) => d.segs.reduce((s, x) => s + Math.max(0, x.valor), 0);
-  const temComparacao = dados.some((d) => d.comparacao != null);
-  const max = Math.max(...dados.map((d) => Math.max(somaDe(d), temComparacao ? d.comparacao || 0 : 0)), 0);
-  const { topo, passos } = escala(max);
-  const y = (v) => m.t + ph - (v / topo) * ph;
-  const cx = (i) => m.l + banda * i + banda / 2;
-  const cadaRotulo = Math.max(1, Math.ceil(46 / banda));
-  const tudoZero = max === 0;
-
-  return (
-    <div ref={ref} className="relative select-none w-full min-w-0" onMouseLeave={() => setHover(null)}>
-      <svg width={w} height={altura} role="img" aria-label="gráfico de barras" className="block overflow-visible">
-        {passos.map((p) => (
-          <g key={p}>
-            <line x1={m.l} x2={m.l + pw} y1={y(p)} y2={y(p)} stroke="currentColor" className="text-black/5" />
-            <text x={m.l - 8} y={y(p)} dy="0.32em" textAnchor="end" className="fill-slate-400 text-[10px] font-semibold">
-              {fmtEixo(p)}
-            </text>
-          </g>
-        ))}
-        {hover != null && <rect x={m.l + banda * hover} y={m.t} width={banda} height={ph} className="fill-black/[0.03]" />}
-        {dados.map((d, i) => {
-          let topoAtual = 0;
-          const segs = d.segs.filter((s) => s.valor > 0);
-          const forte = realce && d.chave === realce;
-          return (
-            <g key={d.chave} opacity={realce && !forte && hover !== i ? 0.55 : 1}>
-              {segs.map((s, k) => {
-                const y0 = y(topoAtual);
-                topoAtual += s.valor;
-                const y1 = y(topoAtual);
-                const ultimo = k === segs.length - 1;
-                const h = Math.max(ultimo ? 1.5 : 0, y0 - y1 - (ultimo ? 0 : 2));
-                const x = cx(i) - barW / 2;
-                const r = ultimo ? Math.min(4, barW / 2, h) : 0;
-                const top = y0 - h;
-                return (
-                  <path
-                    key={s.chave}
-                    d={`M${x},${y0} V${top + r} Q${x},${top} ${x + r},${top} H${x + barW - r} Q${x + barW},${top} ${x + barW},${top + r} V${y0} Z`}
-                    style={{ fill: s.cor }}
-                  />
-                );
-              })}
-            </g>
-          );
-        })}
-        {temComparacao && dados.length > 1 && (
-          <polyline
-            points={dados.map((d, i) => `${cx(i)},${y(d.comparacao || 0)}`).join(' ')}
-            fill="none"
-            stroke="var(--viz-comparacao)"
-            strokeWidth="2"
-            strokeDasharray="5 4"
-            strokeLinejoin="round"
-          />
-        )}
-        {temComparacao && dados.length === 1 && (
-          <line x1={cx(0) - barW / 2 - 6} x2={cx(0) + barW / 2 + 6} y1={y(dados[0].comparacao || 0)} y2={y(dados[0].comparacao || 0)} stroke="var(--viz-comparacao)" strokeWidth="2" strokeDasharray="5 4" />
-        )}
-        <line x1={m.l} x2={m.l + pw} y1={m.t + ph} y2={m.t + ph} stroke="currentColor" className="text-black/10" />
-        {dados.map((d, i) =>
-          i % cadaRotulo === 0 ? (
-            <text key={d.chave} x={cx(i)} y={altura - 8} textAnchor="middle" className={`text-[10px] font-bold ${realce === d.chave ? 'fill-brand-700' : 'fill-slate-400'}`}>
-              {d.rotulo}
-            </text>
-          ) : null
-        )}
-        {dados.map((d, i) => (
-          <rect
-            key={d.chave}
-            x={m.l + banda * i}
-            y={m.t}
-            width={banda}
-            height={ph + m.b}
-            fill="transparent"
-            className={onClick ? 'cursor-pointer' : ''}
-            onMouseEnter={() => setHover(i)}
-            onClick={onClick ? () => onClick(d.chave) : undefined}
-          />
-        ))}
-      </svg>
-      {tudoZero && <p className="absolute inset-0 flex items-center justify-center text-sm font-medium text-slate-400 pointer-events-none">{vazio}</p>}
-      {hover != null && dados[hover] && (
-        <Dica x={cx(hover)} largura={w}>
-          {dica(dados[hover])}
-        </Dica>
-      )}
-    </div>
-  );
-}
-
-/** Linhas (um ponto por mês, uma linha por ano) com cruz de leitura. */
-function Linhas({ series, rotulos, fmtEixo, fmtValor, altura = 250, rotuloDica }) {
-  const [ref, w] = useLargura();
-  const [hover, setHover] = useState(null);
-  const m = { l: 58, r: 14, t: 12, b: 26 };
-  const pw = Math.max(50, w - m.l - m.r);
-  const ph = altura - m.t - m.b;
-  const n = rotulos.length;
-  const x = (i) => m.l + (n > 1 ? (pw * i) / (n - 1) : pw / 2);
-  const max = Math.max(0, ...series.flatMap((s) => s.valores.filter((v) => v != null)));
-  const { topo, passos } = escala(max);
-  const y = (v) => m.t + ph - (v / topo) * ph;
-  const caminho = (vals) => {
-    let d = '';
-    vals.forEach((v, i) => {
-      if (v == null) return;
-      d += `${d && vals[i - 1] != null ? 'L' : 'M'}${x(i)},${y(v)} `;
-    });
-    return d;
-  };
-  const mover = (e) => {
-    const r = e.currentTarget.getBoundingClientRect();
-    const i = Math.round(((e.clientX - r.left - m.l) / pw) * (n - 1));
-    setHover(Math.max(0, Math.min(n - 1, i)));
-  };
-  return (
-    <div ref={ref} className="relative select-none w-full min-w-0" onMouseLeave={() => setHover(null)}>
-      <svg width={w} height={altura} className="block overflow-visible" onMouseMove={mover} role="img" aria-label="gráfico de linhas">
-        {passos.map((p) => (
-          <g key={p}>
-            <line x1={m.l} x2={m.l + pw} y1={y(p)} y2={y(p)} stroke="currentColor" className="text-black/5" />
-            <text x={m.l - 8} y={y(p)} dy="0.32em" textAnchor="end" className="fill-slate-400 text-[10px] font-semibold">
-              {fmtEixo(p)}
-            </text>
-          </g>
-        ))}
-        {rotulos.map((r, i) => (
-          <text key={r} x={x(i)} y={altura - 8} textAnchor="middle" className="fill-slate-400 text-[10px] font-bold">
-            {pw / n < 26 && i % 2 ? '' : r}
-          </text>
-        ))}
-        {hover != null && <line x1={x(hover)} x2={x(hover)} y1={m.t} y2={m.t + ph} stroke="currentColor" className="text-black/15" />}
-        {series.map((s) => (
-          <path key={s.chave} d={caminho(s.valores)} fill="none" style={{ stroke: s.cor }} strokeWidth={s.grosso ? 2.5 : 2} strokeLinejoin="round" strokeLinecap="round" />
-        ))}
-        {hover != null &&
-          series.map((s) =>
-            s.valores[hover] != null ? (
-              <circle key={s.chave} cx={x(hover)} cy={y(s.valores[hover])} r="4.5" style={{ fill: s.cor, stroke: 'var(--viz-superficie)' }} strokeWidth="2" />
-            ) : null
-          )}
-        <rect x={m.l} y={m.t} width={pw} height={ph} fill="transparent" />
-      </svg>
-      {hover != null && (
-        <Dica x={x(hover)} largura={w}>
-          <p className="font-extrabold text-brand-950 mb-1">{rotuloDica(hover)}</p>
-          {series
-            .filter((s) => s.valores[hover] != null)
-            .sort((a, b) => b.valores[hover] - a.valores[hover])
-            .map((s) => (
-              <p key={s.chave} className="flex items-center gap-2 font-semibold text-slate-500">
-                <span className="w-2.5 h-2.5 rounded-sm" style={{ background: s.cor }} />
-                <span className="mr-auto">{s.chave}</span>
-                <span className="font-extrabold text-brand-950">{fmtValor(s.valores[hover])}</span>
-              </p>
-            ))}
-        </Dica>
-      )}
     </div>
   );
 }
@@ -390,33 +276,37 @@ function Ranking({ icon: Icon, titulo, dica, linhas, unidade = 'un.', vazio, mos
   const total = linhas.reduce((s, r) => s + r.total, 0) || 1;
   const visiveis = todos ? linhas : linhas.slice(0, limite);
   return (
-    <section className={`${card} overflow-hidden`}>
+    <Secao className={`${card} overflow-hidden`}>
       <Cabecalho icon={Icon} titulo={titulo} dica={dica} />
       {!linhas.length ? (
         <p className="px-6 py-8 text-sm font-medium text-slate-400 text-center">{vazio}</p>
       ) : (
         <div className="divide-y divide-black/5 border-t border-black/5">
-          {visiveis.map((r) => {
+          {visiveis.map((r, i) => {
             const sel = ativo === r.chave;
             return (
               <button
                 key={r.chave}
                 onClick={onClick ? () => onClick(r.chave) : undefined}
                 title={onClick ? (sel ? 'Tirar este filtro' : `Filtrar por ${r.chave}`) : undefined}
-                className={`w-full px-5 sm:px-6 py-2.5 flex items-center gap-3 text-sm text-left ${onClick ? 'hover:bg-brand-50/60' : 'cursor-default'} ${sel ? 'bg-brand-50' : ''}`}
+                className={`block w-full px-5 sm:px-6 py-2.5 text-sm text-left transition-colors ${onClick ? 'hover:bg-brand-50/60' : 'cursor-default'} ${sel ? 'bg-brand-50' : ''}`}
               >
-                {cor && <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ background: cor(r.chave) }} />}
-                <span className="flex-1 min-w-0 truncate font-bold text-brand-950">{r.chave}</span>
-                {mostrarUnidades && r.unidades !== undefined && (
-                  <span className="hidden sm:inline text-[11px] font-bold text-slate-400 shrink-0 w-16 text-right">
-                    {numero(r.unidades)} {unidade}
-                  </span>
-                )}
-                <span className="hidden sm:block w-20 h-2 rounded-full bg-brand-100 overflow-hidden shrink-0">
-                  <span className="block h-full rounded-full" style={{ width: `${(r.total / max) * 100}%`, background: 'var(--viz-barra)' }} />
+                <span className="flex items-baseline gap-3">
+                  <span className="flex-1 min-w-0 truncate font-bold text-brand-950">{r.chave}</span>
+                  {mostrarUnidades && r.unidades !== undefined && (
+                    <span className="hidden sm:inline text-[11px] font-medium text-slate-400 shrink-0 tabular-nums">
+                      {numero(r.unidades)} {unidade}
+                    </span>
+                  )}
+                  <span className="font-extrabold text-brand-950 text-[13px] text-right shrink-0 tabular-nums">{brl(r.total)}</span>
+                  <span className="text-[11px] font-bold text-slate-400 w-8 text-right shrink-0 tabular-nums">{Math.round((r.total / total) * 100)}%</span>
                 </span>
-                <span className="text-[11px] font-bold text-slate-400 w-9 text-right shrink-0">{Math.round((r.total / total) * 100)}%</span>
-                <span className="font-extrabold text-brand-700 text-xs w-24 text-right shrink-0">{brl(r.total)}</span>
+                <span className="block mt-1.5 h-1.5 rounded-full bg-black/[0.05] overflow-hidden">
+                  <span
+                    className="cresce block h-full rounded-full"
+                    style={{ transform: `scaleX(${r.total / max})`, background: cor ? cor(r.chave) : 'var(--viz-barra)', animationDelay: `${Math.min(i, 10) * 35}ms` }}
+                  />
+                </span>
               </button>
             );
           })}
@@ -427,7 +317,7 @@ function Ranking({ icon: Icon, titulo, dica, linhas, unidade = 'un.', vazio, mos
           )}
         </div>
       )}
-    </section>
+    </Secao>
   );
 }
 
@@ -539,12 +429,16 @@ function GraficoTempo({ dados, granularidade, onGranularidade, onEntrar }) {
     p
   }));
   const pas = dados.resumo.ano_passado;
+  const comparando = podeComparar && comparar && dados.serie.some((p) => p[M.comp] > 0);
+  const vividos = dados.serie.filter((p) => jaComecou(p.chave, g, dados.hoje));
+  const media = vividos.length > 2 ? vividos.reduce((s, p) => s + p[metrica], 0) / vividos.length : 0;
+  const agora = g === 'ano' ? dados.hoje.slice(0, 4) : g === 'mes' ? dados.hoje.slice(0, 7) : g === 'dia' ? dados.hoje : vividos.at(-1)?.chave;
   const nDias = diasEntre(dados.filtros.de, dados.filtros.ate) + 1;
   const grans = [['dia', 'Dia'], ['semana', 'Semana'], ['mes', 'Mês'], ['ano', 'Ano']].filter(([k]) =>
     k === 'dia' ? nDias <= 400 : k === 'semana' ? nDias <= 1100 && nDias > 7 : k === 'mes' ? nDias > 31 : nDias > 365
   );
   return (
-    <section className={card}>
+    <Secao className={card}>
       <Cabecalho
         icon={CalendarRange}
         titulo={`${M.rotulo} por ${{ dia: 'dia', semana: 'semana', mes: 'mês', ano: 'ano' }[g]}`}
@@ -563,18 +457,21 @@ function GraficoTempo({ dados, granularidade, onGranularidade, onEntrar }) {
           </label>
         )}
       </div>
-      {podeComparar && comparar && (
+      {comparando && (
         <Legenda
           itens={[
             { chave: 'a', rotulo: nomePeriodo(dados.filtros.de, dados.filtros.ate), cor: 'var(--viz-barra)' },
-            { chave: 'b', rotulo: `Mesmo período de ${pas.de.slice(0, 4)}${pas.de.slice(0, 4) !== pas.ate.slice(0, 4) ? `/${pas.ate.slice(2, 4)}` : ''}`, cor: 'var(--viz-comparacao)', tracejado: true }
+            { chave: 'b', rotulo: `Mesmo período de ${pas.de.slice(0, 4)}${pas.de.slice(0, 4) !== pas.ate.slice(0, 4) ? `/${pas.ate.slice(2, 4)}` : ''}`, cor: 'var(--viz-fundo)' }
           ]}
         />
       )}
       <div className="px-2 sm:px-4 pb-4 pt-2">
         <Barras
           dados={pontos}
-          altura={250}
+          altura={270}
+          titulo={M.rotulo}
+          agora={agora}
+          referencia={comparando || metrica === 'ticket_medio' ? undefined : { valor: media, rotulo: `média ${M.eixo(media)}` }}
           fmtEixo={M.eixo}
           onClick={g === 'dia' ? undefined : (k) => onEntrar(intervaloDoPonto(k, g))}
           dica={(d) => (
@@ -597,7 +494,7 @@ function GraficoTempo({ dados, granularidade, onGranularidade, onEntrar }) {
           )}
         />
       </div>
-    </section>
+    </Secao>
   );
 }
 
@@ -615,7 +512,7 @@ function GraficoAnos({ anos, hoje, onAno, anoSelecionado }) {
   }));
   const valorDe = (a) => (modo === 'total' ? a.total : a.ate_hoje);
   return (
-    <section className={card}>
+    <Secao className={card}>
       <Cabecalho
         icon={CircleDollarSign}
         titulo="Total faturado por ano"
@@ -626,7 +523,8 @@ function GraficoAnos({ anos, hoje, onAno, anoSelecionado }) {
       <div className="px-2 sm:px-4">
         <Barras
           dados={pontos}
-          altura={200}
+          altura={210}
+          titulo="Total faturado por ano"
           fmtEixo={brlCurto}
           realce={anoSelecionado}
           onClick={onAno}
@@ -675,7 +573,7 @@ function GraficoAnos({ anos, hoje, onAno, anoSelecionado }) {
           </tbody>
         </table>
       </div>
-    </section>
+    </Secao>
   );
 }
 
@@ -693,10 +591,10 @@ function GraficoComparaAnos({ anos, hoje }) {
         acc += v;
         return modo === 'acumulado' ? Math.round(acc * 100) / 100 : v;
       });
-      return { chave: a.ano, cor: corAno(a.ano), valores: vals, grosso: a.ano === anoAtual };
+      return { chave: a.ano, cor: corAno(a.ano), valores: vals, grosso: a.ano === anoAtual, area: a.ano === anoAtual };
     });
   return (
-    <section className={card}>
+    <Secao className={card}>
       <Cabecalho icon={TrendingUp} titulo="Ano contra ano" dica="Cada linha é um ano, mês a mês · clique na legenda para mostrar ou esconder anos.">
         <Segmentos pequeno opcoes={[['mensal', 'Mês a mês'], ['acumulado', 'Acumulado']]} valor={modo} onChange={setModo} />
       </Cabecalho>
@@ -714,6 +612,8 @@ function GraficoComparaAnos({ anos, hoje }) {
       <div className="px-2 sm:px-4 pb-4 pt-2">
         {anos.length ? (
           <Linhas
+            titulo="Ano contra ano"
+            desenho={modo}
             series={series}
             rotulos={MESES}
             fmtEixo={brlCurto}
@@ -724,7 +624,7 @@ function GraficoComparaAnos({ anos, hoje }) {
           <p className="py-16 text-center text-sm font-medium text-slate-400">Nenhuma nota com esses filtros.</p>
         )}
       </div>
-    </section>
+    </Secao>
   );
 }
 
@@ -733,7 +633,8 @@ function GraficoCategorias({ dados, onCategoria, onEntrar }) {
   const g = dados.filtros.granularidade;
   // Categorias com cor própria aparecem separadas; o resto vira "Demais".
   const nomes = dados.categorias.map((c) => c.chave);
-  const proprias = nomes.filter((c) => CORES_CATEGORIA[c]);
+  // Ordem fixa (não por venda): vizinhos continuam distinguíveis para quem é daltônico.
+  const proprias = Object.keys(CORES_CATEGORIA).filter((c) => nomes.includes(c));
   const temDemais = nomes.some((c) => !CORES_CATEGORIA[c]);
   const ordem = [...proprias, ...(temDemais ? ['Demais'] : [])];
   const pontos = dados.serie.map((p) => {
@@ -752,7 +653,7 @@ function GraficoCategorias({ dados, onCategoria, onEntrar }) {
     };
   });
   return (
-    <section className={card}>
+    <Secao className={card}>
       <Cabecalho icon={Boxes} titulo="O que foi vendido ao longo do tempo" dica="Valor dos itens das notas por tipo de produto · clique na legenda para filtrar só aquele produto.">
         <Segmentos pequeno opcoes={[['valor', 'Em R$'], ['pct', 'Em %']]} valor={modo} onChange={setModo} />
       </Cabecalho>
@@ -760,10 +661,21 @@ function GraficoCategorias({ dados, onCategoria, onEntrar }) {
         itens={ordem.map((c) => ({ chave: c, rotulo: c, cor: c === 'Demais' ? 'var(--viz-demais)' : corCategoria(c) }))}
         onClick={(c) => c !== 'Demais' && onCategoria(c)}
       />
+      <div className="px-5 sm:px-6 pt-2">
+        <BarraPartes
+          titulo="Fatia de cada produto no período"
+          onClick={onCategoria}
+          partes={ordem.map((c) => {
+            const valor = dados.categorias.filter((x) => (c === 'Demais' ? !CORES_CATEGORIA[x.chave] : x.chave === c)).reduce((s, x) => s + x.total, 0);
+            return { chave: c, valor, detalhe: brl(valor), cor: c === 'Demais' ? 'var(--viz-demais)' : corCategoria(c), texto: TEXTO_CATEGORIA[c] || '#14100a' };
+          })}
+        />
+      </div>
       <div className="px-2 sm:px-4 pb-4 pt-2">
         <Barras
           dados={pontos}
-          altura={240}
+          altura={250}
+          titulo="O que foi vendido ao longo do tempo"
           fmtEixo={modo === 'valor' ? brlCurto : (v) => `${Math.round(v)}%`}
           onClick={g === 'dia' ? undefined : (k) => onEntrar(intervaloDoPonto(k, g))}
           dica={(d) => (
@@ -785,27 +697,34 @@ function GraficoCategorias({ dados, onCategoria, onEntrar }) {
           )}
         />
       </div>
-    </section>
+    </Secao>
   );
 }
 
 function GraficoSemana({ semana }) {
   const ordem = [1, 2, 3, 4, 5, 6, 0].map((i) => semana[i]);
-  const max = Math.max(...ordem.map((d) => d.total), 1);
   const total = ordem.reduce((s, d) => s + d.total, 0) || 1;
   return (
-    <section className={`${card} pb-4`}>
+    <Secao className={card}>
       <Cabecalho icon={CalendarDays} titulo="Dia da semana" dica="Em que dia as notas saem." />
-      <div className="px-5 sm:px-6 flex items-end gap-2 h-36">
-        {ordem.map((d) => (
-          <div key={d.chave} className="flex-1 h-full flex flex-col items-center justify-end gap-1" title={`${d.chave}: ${brl(d.total)} · ${d.qtd} notas`}>
-            <span className="text-[10px] font-bold text-slate-400">{Math.round((d.total / total) * 100)}%</span>
-            <div className="w-full max-w-[36px] rounded-t" style={{ height: `${Math.max(d.total ? 3 : 1, (d.total / max) * 80)}%`, background: 'var(--viz-barra)' }} />
-            <span className="text-[10px] font-bold text-slate-500">{d.chave.slice(0, 3)}</span>
-          </div>
-        ))}
+      <div className="px-2 sm:px-4 pb-4">
+        <Barras
+          titulo="Faturamento por dia da semana"
+          altura={190}
+          fmtEixo={brlCurto}
+          dados={ordem.map((d) => ({ chave: d.chave, rotulo: d.chave.slice(0, 3), segs: [{ chave: 'v', valor: d.total, cor: 'var(--viz-barra)' }], d }))}
+          dica={({ d }) => (
+            <>
+              <p className="font-extrabold text-brand-950 mb-1">{d.chave}</p>
+              <p className="font-semibold text-slate-500">
+                <b className="text-brand-950">{brl(d.total)}</b> · {Math.round((d.total / total) * 100)}%
+              </p>
+              <p className="font-semibold text-slate-500">{d.qtd} nota{d.qtd !== 1 ? 's' : ''}</p>
+            </>
+          )}
+        />
       </div>
-    </section>
+    </Secao>
   );
 }
 
@@ -837,6 +756,7 @@ export default function Faturamento({ onAuthError }) {
   const [carregando, setCarregando] = useState(false);
   const [maisFiltros, setMaisFiltros] = useState(false);
   const [busca, setBusca] = useState('');
+  const [presetClicado, setPresetClicado] = useState('');
   const [verNotas, setVerNotas] = useState(30);
   const pedido = useRef(0);
 
@@ -891,19 +811,26 @@ export default function Faturamento({ onAuthError }) {
 
   if (!dados) {
     return (
-      <div className="h-full flex flex-col items-center justify-center gap-2 text-slate-400">
-        <LoaderCircle className="animate-spin" />
-        <p className="text-sm font-semibold">Carregando o faturamento…</p>
+      <div className="p-4 sm:p-6 max-w-6xl mx-auto space-y-5" role="status" aria-label="Carregando o faturamento">
+        <h2 className="text-xl font-extrabold tracking-tight text-brand-950">Faturamento</h2>
+        <div className="animate-pulse space-y-5" aria-hidden="true">
+          <div className={`${card} h-28`} />
+          <div className="rounded-3xl h-64 bg-black/[0.08]" />
+          <div className="grid sm:grid-cols-3 gap-4">{[0, 1, 2].map((i) => <div key={i} className={`${card} h-36`} />)}</div>
+          <div className={`${card} h-80`} />
+        </div>
       </div>
     );
   }
 
   const r = dados.resumo;
   const { de, ate } = dados.filtros;
-  const presetAtivo = PRESETS.find(([id]) => {
+  // Em dezembro "12 meses" e "Este ano" são o mesmo período: vale o que a pessoa clicou.
+  const presets = PRESETS.map(([id]) => id).filter((id) => {
     const p = presetDe(id, dados.primeira_nota);
     return p && p.de === filtros.de && p.ate === filtros.ate;
-  })?.[0];
+  });
+  const presetAtivo = presets.includes(presetClicado) ? presetClicado : presets[0];
   const ativos = Object.keys(SEM_FILTRO).filter((k) => filtros[k]);
   const anoSelecionado = ehAnoInteiro(de, ate) ? de.slice(0, 4) : null;
   const nomeAnt = nomePeriodo(r.anterior.de, r.anterior.ate);
@@ -911,6 +838,7 @@ export default function Faturamento({ onAuthError }) {
   const nota = r.ate_hoje ? `Período em andamento: as comparações vão só até ${dm(dados.hoje)} nos dois lados.` : null;
   const placas = dados.categorias.find((c) => c.chave === 'Placas');
   const o = dados.opcoes;
+  const vividos = dados.serie.filter((p) => jaComecou(p.chave, dados.filtros.granularidade, dados.hoje));
 
   return (
     <div className="p-4 sm:p-6 max-w-6xl mx-auto space-y-5 overflow-y-auto h-full animate-fade-up">
@@ -938,14 +866,17 @@ export default function Faturamento({ onAuthError }) {
               <ArrowLeft size={13} /> Voltar
             </button>
           )}
-          <Segmentos opcoes={PRESETS} valor={presetAtivo} onChange={(id) => mudarPeriodo(presetDe(id, dados.primeira_nota))} />
+          <Segmentos opcoes={PRESETS} valor={presetAtivo} onChange={(id) => {
+              setPresetClicado(id);
+              mudarPeriodo(presetDe(id, dados.primeira_nota));
+            }} />
         </div>
         <div className="flex flex-wrap items-end gap-3">
           <div className="flex items-center gap-1">
             <button onClick={() => mudarPeriodo(andar(de, ate, -1))} className="w-8 h-8 rounded-full hover:bg-black/[0.05] flex items-center justify-center text-slate-500" aria-label="Período anterior">
               <ChevronLeft size={16} />
             </button>
-            <p className="font-extrabold text-brand-950 text-base min-w-[9rem] text-center">{nomePeriodo(de, ate)}</p>
+            <p className="font-extrabold text-brand-950 text-base min-w-[9rem] text-center"><span key={de + ate} className="troca inline-block">{nomePeriodo(de, ate)}</span></p>
             <button onClick={() => mudarPeriodo(andar(de, ate, 1))} className="w-8 h-8 rounded-full hover:bg-black/[0.05] flex items-center justify-center text-slate-500" aria-label="Próximo período">
               <ChevronRight size={16} />
             </button>
@@ -1002,25 +933,41 @@ export default function Faturamento({ onAuthError }) {
       )}
 
       {/* ---- números */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Tile icon={CircleDollarSign} label="Faturado" value={brl(r.total)} sub={<Variacao atual={r.total} base={r.anterior.total} rotuloBase={nomeAnt} />} />
-        <Tile icon={Layers} label="Ano anterior" value={brl(r.ano_passado.total)} sub={<Variacao atual={r.total} base={r.ano_passado.total} rotuloBase={nomePas} />} tone="slate" />
+      <div className={`space-y-5 transition-opacity duration-200 ${carregando ? 'opacity-60' : ''}`} aria-busy={carregando}>
+      <Destaque dados={dados} nome={nomePeriodo(de, ate)} nomeAnt={nomeAnt} nomePas={nomePas} />
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <Tile
           icon={FileText}
-          label="Notas · ticket"
-          value={`${numero(r.notas)} · ${brl0(r.ticket_medio)}`}
-          sub={<Variacao atual={r.ticket_medio} base={r.ano_passado.ticket_medio} rotuloBase="ticket do ano anterior" />}
-        />
+          label="Notas emitidas"
+          value={<NumeroAnimado valor={r.notas} fmt={(n) => numero(Math.round(n))} />}
+          sub={<Variacao atual={r.notas} base={r.ano_passado.notas} rotuloBase="um ano antes" fmt={numero} />}
+        >
+          <Faisca valores={vividos.map((p) => p.notas)} />
+        </Tile>
+        <Tile
+          icon={ReceiptText}
+          label="Ticket médio"
+          value={<NumeroAnimado valor={r.ticket_medio} fmt={brl0} />}
+          sub={<Variacao atual={r.ticket_medio} base={r.ano_passado.ticket_medio} rotuloBase="um ano antes" />}
+        >
+          <Faisca valores={vividos.filter((p) => p.notas).map((p) => p.ticket_medio)} />
+        </Tile>
         <Tile
           icon={Users}
-          label="Clientes"
-          value={numero(r.clientes)}
+          label="Clientes que compraram"
+          value={<NumeroAnimado valor={r.clientes} fmt={(n) => numero(Math.round(n))} />}
           sub={
             <span className="inline-flex items-center gap-1">
               <UserPlus size={12} /> {r.clientes_novos} novo{r.clientes_novos !== 1 ? 's' : ''} · {r.clientes - r.clientes_novos} já compravam
             </span>
           }
-        />
+        >
+          {r.clientes > 0 && (
+            <div className="mt-6 mb-1.5 h-2 rounded-full bg-black/[0.08] overflow-hidden" title={`${Math.round((r.clientes_novos / r.clientes) * 100)}% são clientes novos`}>
+              <div className="cresce h-full rounded-full" style={{ transform: `scaleX(${r.clientes_novos / r.clientes})`, background: 'var(--viz-barra)' }} />
+            </div>
+          )}
+        </Tile>
       </div>
       <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs font-semibold text-slate-400 -mt-1 px-1">
         {nota && <span className="w-full">{nota}</span>}
@@ -1035,7 +982,7 @@ export default function Faturamento({ onAuthError }) {
       {/* ---- gráficos */}
       <GraficoTempo dados={dados} granularidade={filtros.granularidade} onGranularidade={(g) => mudar({ granularidade: g }, { guardar: false })} onEntrar={mudarPeriodo} />
 
-      <div className="grid gap-5 lg:grid-cols-2 items-start">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2 items-start">
         <GraficoAnos anos={dados.anos} hoje={dados.hoje} anoSelecionado={anoSelecionado} onAno={(a) => mudarPeriodo({ de: `${a}-01-01`, ate: `${a}-12-31` })} />
         <GraficoComparaAnos key={dados.anos.map((a) => a.ano).join()} anos={dados.anos} hoje={dados.hoje} />
       </div>
@@ -1044,7 +991,7 @@ export default function Faturamento({ onAuthError }) {
 
       {/* ---- rankings (clicar filtra) */}
       <p className="text-[11px] font-semibold text-slate-400 px-1">Clique em qualquer linha das listas para filtrar o painel inteiro por ela.</p>
-      <div className="grid gap-5 lg:grid-cols-2 items-start">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2 items-start">
         <Ranking
           icon={Boxes}
           titulo="O que foi vendido"
@@ -1077,7 +1024,7 @@ export default function Faturamento({ onAuthError }) {
         ativo={filtros.produto}
       />
 
-      <div className="grid gap-5 lg:grid-cols-2 items-start">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2 items-start">
         <section className={`${card} overflow-hidden`}>
           <Cabecalho icon={Users} titulo="Melhores clientes" dica={`${numero(dados.total_clientes)} clientes compraram no período · clique para ver só um.`} />
           {!dados.clientes.length ? (
@@ -1086,13 +1033,13 @@ export default function Faturamento({ onAuthError }) {
             <ClientesLista clientes={dados.clientes} total={r.total} ativo={filtros.cliente} onClick={(c) => mudar({ cliente: filtros.cliente === c ? '' : c })} />
           )}
         </section>
-        <div className="space-y-5">
+        <div className="space-y-5 min-w-0">
           <Ranking icon={Layers} titulo="Por material" linhas={dados.materiais} vazio="Sem material identificado." onClick={(v) => alternar('material', v)} ativo={filtros.material} />
           <GraficoSemana semana={dados.semana} />
         </div>
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-3 items-start">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3 items-start">
         <Ranking icon={MapPin} titulo="Por estado" linhas={dados.ufs} vazio="—" mostrarUnidades={false} limite={6} onClick={(v) => alternar('uf', v)} ativo={filtros.uf} />
         <Ranking
           icon={Users}
@@ -1158,6 +1105,7 @@ export default function Faturamento({ onAuthError }) {
           </div>
         )}
       </section>
+      </div>
     </div>
   );
 }
