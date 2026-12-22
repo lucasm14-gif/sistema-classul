@@ -50,6 +50,7 @@ import { analyzeChat, STAGES } from '../lib/analyst.js';
 import { PLATE_TOKEN, PlateError, savePlate, getPlateByToken, getPlateById, listPlates, savePlatePhoto, handlePlateMessage, platePage } from '../lib/plates.js';
 import { CASE_COLORS, PLATE_SIZES, PRODUCT_TYPES } from '../lib/default-content.js';
 import { registerNfeRoutes, requireNfe } from '../lib/nfe/routes.js';
+import { registerEmailRoutes, EmailError } from '../lib/emails.js';
 import * as agentes from '../lib/agentes.js';
 import * as login from '../lib/login.js';
 import { ensureNfeSchema, listarProdutos } from '../lib/nfe/service.js';
@@ -77,6 +78,8 @@ app.use((req, res, next) => (req.method === 'POST' && /^\/api\/nfe\/(certificado
 app.use((req, res, next) => (req.method === 'PUT' && req.path === '/api/ideal/snapshot' ? express.json({ limit: '4mb' })(req, res, next) : next()));
 // Arte, vetor e foto chegam em base64 pelas ferramentas do Hermes (subir_arquivo, anexar_arquivo_pedido).
 app.use((req, res, next) => (req.method === 'POST' && (req.path === '/api/hermes/call' || /^\/api\/testes\/\d+\/mensagens$/.test(req.path) || /^\/api\/agentes\/fichas\/[\w-]+\/entregar$/.test(req.path)) ? express.json({ limit: '4500kb' })(req, res, next) : next()));
+// Caixa de e-mails: os anexos vão em base64.
+app.use((req, res, next) => (req.method === 'POST' && /^\/api\/emails\/\d+\/enviar$/.test(req.path) ? express.json({ limit: '4500kb' })(req, res, next) : next()));
 app.use(express.json());
 // navigator.sendBeacon do site envia os leads como application/x-www-form-urlencoded.
 app.use(express.urlencoded({ extended: false }));
@@ -466,7 +469,7 @@ function chatKey(param) {
 // Handler async com tratamento de erro centralizado.
 const h = (fn) => (req, res) =>
   Promise.resolve(fn(req, res)).catch((err) => {
-    if (!(err instanceof OrderError) && !(err instanceof login.LoginError)) console.error(err);
+    if (![OrderError, login.LoginError, EmailError].some((T) => err instanceof T)) console.error(err);
     if (!res.headersSent) res.status(err.status || 500).json({ error: err.message });
   });
 
@@ -1097,6 +1100,9 @@ app.post('/api/bot/setup-webhook', h(async (req, res) => {
 
 // ---------- Notas fiscais (NF-e emitida direto na SEFAZ RS) ----------
 registerNfeRoutes(app);
+
+// ---------- E-mails @classul.com.br ----------
+registerEmailRoutes(app, { h, currentUser, exigirMestre });
 
 // ---------- Agentes (chats do Hermes com o Lucas) ----------
 // Aprovar NOTA exige o PIN das Notas (requireNfe): é o único jeito de uma nota sair.

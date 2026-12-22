@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
-import { FileText, Layers, KanbanSquare, Settings as SettingsIcon, LogOut, Archive, Users, ChartColumn, MousePointerClick, MessagesSquare, Wallet, Sun, Moon, Puzzle, Inbox as InboxIcon, ReceiptText, Clock3, Sparkles, Search, Menu, X } from 'lucide-react';
+import { FileText, Layers, KanbanSquare, Settings as SettingsIcon, LogOut, Archive, Users, ChartColumn, MousePointerClick, MessagesSquare, Wallet, Sun, Moon, Puzzle, Inbox as InboxIcon, ReceiptText, Clock3, Mail, Sparkles, Search, Menu, X } from 'lucide-react';
 import Board from './components/Board';
 import Login from './components/Login';
 import { IdealMark } from './ideal/mark';
@@ -32,6 +32,7 @@ const GRUPOS = [
   {
     nome: 'Atendimento',
     itens: [
+      { id: 'emails', label: 'E-mails', icon: Mail },
       { id: 'inbox', label: 'Recebidos', icon: InboxIcon },
       { id: 'site-plates', label: 'Placas do site', icon: Layers },
       { id: 'leads', label: 'Leads', icon: MousePointerClick },
@@ -66,6 +67,7 @@ const LOADERS = {
   quotes: () => import('./components/Quotes'),
   notas: () => import('./components/Notas'),
   leads: () => import('./components/Leads'),
+  emails: () => import('./components/Emails'),
   inbox: () => import('./components/Inbox'),
   'site-plates': () => import('./components/SitePlates'),
   extension: () => import('./components/Extension'),

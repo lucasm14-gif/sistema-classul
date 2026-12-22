@@ -39,7 +39,7 @@ WhatsApp Web ──(extensão Chrome)──▶ Sistema (Vercel: React + API serv
 | Pasta | O que é |
 |---|---|
 | `api/index.js` | App Express único, exportado como função serverless da Vercel. Todas as rotas `/api/*`. |
-| `lib/` | Lógica do backend: `db.js` (Postgres + `ensureSchema`, migrações com `ADD COLUMN IF NOT EXISTS`), `orders.js`, `whatsapp.js` (Evolution), `google.js` (Drive), `hermes*.js` (bot), `atendimento.js`, `quotes.js` (orçamento PDF), `plates.js`, `pluggy.js` (finanças), `study*.js`/`ideal.js` (área Ideal), `nfe/` (notas fiscais). |
+| `lib/` | Lógica do backend: `db.js` (Postgres + `ensureSchema`, migrações com `ADD COLUMN IF NOT EXISTS`), `orders.js`, `whatsapp.js` (Evolution), `google.js` (Drive), `hermes*.js` (bot), `atendimento.js`, `quotes.js` (orçamento PDF), `plates.js`, `pluggy.js` (finanças), `study*.js`/`ideal.js` (área Ideal), `emails.js` (caixa @classul.com.br por IMAP/SMTP; as mensagens não vão para o banco), `nfe/` (notas fiscais). |
 | `web/` | Frontend React 19 + Vite + Tailwind v4. Abas em `web/src/components/*.jsx`, chamadas à API em `web/src/api.js`. |
 | `extension/` | Extensão Chrome MV3 para o WhatsApp Web (React sob demanda). Versão em `extension/public/manifest.json`. |
 | `server/` | Versão antiga para VPS/Docker. **Não é o que roda em produção.** |
