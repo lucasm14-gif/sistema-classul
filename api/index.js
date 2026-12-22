@@ -50,7 +50,7 @@ import { analyzeChat, STAGES } from '../lib/analyst.js';
 import { PLATE_TOKEN, PlateError, savePlate, getPlateByToken, getPlateById, listPlates, savePlatePhoto, handlePlateMessage, platePage } from '../lib/plates.js';
 import { CASE_COLORS, PLATE_SIZES, PRODUCT_TYPES } from '../lib/default-content.js';
 import { registerNfeRoutes, requireNfe } from '../lib/nfe/routes.js';
-import { registerEmailRoutes, EmailError } from '../lib/emails.js';
+import { registerEmailRoutes, registerEmailPublicRoutes, EmailError } from '../lib/emails.js';
 import * as agentes from '../lib/agentes.js';
 import * as login from '../lib/login.js';
 import { ensureNfeSchema, listarProdutos } from '../lib/nfe/service.js';
@@ -79,11 +79,12 @@ app.use((req, res, next) => (req.method === 'PUT' && req.path === '/api/ideal/sn
 // Arte, vetor e foto chegam em base64 pelas ferramentas do Hermes (subir_arquivo, anexar_arquivo_pedido).
 app.use((req, res, next) => (req.method === 'POST' && (req.path === '/api/hermes/call' || /^\/api\/testes\/\d+\/mensagens$/.test(req.path) || /^\/api\/agentes\/fichas\/[\w-]+\/entregar$/.test(req.path)) ? express.json({ limit: '4500kb' })(req, res, next) : next()));
 // Caixa de e-mails: os anexos vão em base64.
-app.use((req, res, next) => (req.method === 'POST' && /^\/api\/emails\/\d+\/enviar$/.test(req.path) ? express.json({ limit: '4500kb' })(req, res, next) : next()));
+app.use((req, res, next) => (req.method === 'POST' && /^\/api\/emails\/[^/]+\/enviar$/.test(req.path) ? express.json({ limit: '4500kb' })(req, res, next) : next()));
 app.use(express.json());
 // navigator.sendBeacon do site envia os leads como application/x-www-form-urlencoded.
 app.use(express.urlencoded({ extended: false }));
 
+registerEmailPublicRoutes(app);
 app.get('/api/health', (req, res) => res.json({ ok: true, service: 'classul' }));
 
 function baseUrl(req) {

@@ -150,7 +150,7 @@ function Escrever({ inicio, contas, onFechar, onEnviado, onAuthError }) {
     }
   };
 
-  const conta = contas.find((c) => c.id === Number(f.conta));
+  const conta = contas.find((c) => c.id === f.conta);
   const linha = 'flex items-center gap-3 border-b border-black/5 px-5 sm:px-6';
   const campo = 'flex-1 min-w-0 !bg-transparent py-3 text-sm font-medium text-brand-950 outline-none';
   return createPortal(
@@ -240,93 +240,55 @@ function Escrever({ inicio, contas, onFechar, onEnviado, onAuthError }) {
   );
 }
 
-// ---------- Contas ----------
-
-function Contas({ contas, dominio, onMudou, onFechar, onAuthError }) {
-  const vazio = { endereco: '', nome: 'Classul', assinatura: '', senha_email: '' };
-  const [editando, setEditando] = useState(contas.length ? null : 'nova');
-  const [f, setF] = useState(vazio);
+// ---------- Caixas ----------
+// As caixas da hospedagem aparecem sozinhas; aqui só se muda nome, assinatura e se aparece.
+function Contas({ contas, onMudou, onFechar, onAuthError }) {
+  const [f, setF] = useState(null);
   const [senha, setSenha] = useState('');
   const [erro, setErro] = useState('');
   const [salvando, setSalvando] = useState(false);
   const toast = useToast();
   const pedeSenha = entrouComPin();
-  const set = (k) => (e) => setF((v) => ({ ...v, [k]: e.target.value }));
 
-  const abrir = (c) => {
-    setEditando(c === 'nova' ? 'nova' : c.id);
-    setF(c === 'nova' ? vazio : { ...c, senha_email: '' });
-    setErro('');
-  };
-  const tentar = async (fn, aviso) => {
+  const salvar = async (e) => {
+    e.preventDefault();
     setSalvando(true);
     setErro('');
     try {
-      const r = await fn();
-      toast(aviso, 'success');
-      setEditando(null);
-      setF(vazio);
-      await onMudou(r?.id);
+      await emailsApi.editar(f.id, { nome: f.nome, assinatura: f.assinatura, oculta: f.oculta, senha });
+      toast('Caixa atualizada.', 'success');
+      setF(null);
+      await onMudou();
     } catch (err) {
       if (!onAuthError(err)) setErro(err.message);
     } finally {
       setSalvando(false);
     }
   };
-  const salvar = (e) => {
-    e.preventDefault();
-    if (editando === 'nova' || f.senha_email) {
-      const endereco = f.endereco.includes('@') ? f.endereco : `${f.endereco}@${dominio}`;
-      tentar(() => emailsApi.conectar({ ...f, endereco, senha }), 'Caixa conectada.');
-    } else tentar(() => emailsApi.editar(editando, { ...f, senha }), 'Caixa atualizada.');
-  };
-  const desligar = () => {
-    if (!confirm(`Tirar ${f.endereco} do sistema? A caixa e as mensagens continuam na hospedagem.`)) return;
-    tentar(() => emailsApi.desligar(editando, senha), 'Caixa retirada do sistema.');
-  };
 
   return (
     <div className="max-w-lg mx-auto w-full px-5 py-6">
       <div className="flex items-center gap-2 mb-1">
-        {contas.length > 0 && <button onClick={onFechar} aria-label="Voltar para os e-mails" className={`${redondo} -ml-2`}><ArrowLeft size={18} /></button>}
-        <h2 className="text-lg font-extrabold tracking-tight text-brand-950">{contas.length ? 'Caixas de e-mail' : 'Conecte a primeira caixa'}</h2>
+        <button onClick={onFechar} aria-label="Voltar para os e-mails" className={`${redondo} -ml-2`}><ArrowLeft size={18} /></button>
+        <h2 className="text-lg font-extrabold tracking-tight text-brand-950">Caixas de e-mail</h2>
       </div>
       <p className="mb-5 text-sm text-slate-500">
-        Use o endereço @{dominio} e a senha que ele já usa no webmail. Todos que entram no sistema poderão ler e responder pelas caixas conectadas.
+        As caixas da hospedagem aparecem aqui sozinhas. Todos que entram no sistema leem e respondem pelas que estão à mostra.
       </p>
-      {contas.map((c) => c.id !== editando && (
-        <button key={c.id} onClick={() => abrir(c)} className="w-full mb-2 flex items-center gap-3 rounded-2xl border border-black/5 bg-white px-4 py-3 text-left hover:bg-black/[0.03] transition-colors">
-          <Mail size={17} className="text-slate-400 shrink-0" />
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm font-bold text-brand-950">{c.endereco}</span>
-            <span className="block truncate text-xs text-slate-400">Assina como {c.nome}</span>
-          </span>
-          <span className="text-xs font-bold text-slate-500">Editar</span>
-        </button>
-      ))}
-      {editando ? (
-        <form onSubmit={salvar} className="rounded-2xl border border-black/5 bg-white p-5 space-y-4 animate-fade-up">
-          {editando === 'nova' ? (
-            <div>
-              <label htmlFor="ct-end" className={rotulo}>Endereço</label>
-              <div className="flex items-center gap-2">
-                <input id="ct-end" value={f.endereco} onChange={set('endereco')} required autoCapitalize="none" autoComplete="off" placeholder="vendas" className={input} />
-                {!f.endereco.includes('@') && <span className="text-sm font-medium text-slate-500 whitespace-nowrap">@{dominio}</span>}
-              </div>
-            </div>
-          ) : <p className="text-sm font-extrabold text-brand-950">{f.endereco}</p>}
-          <div>
-            <label htmlFor="ct-senha" className={rotulo}>{editando === 'nova' ? 'Senha da caixa' : 'Nova senha da caixa (só se mudou)'}</label>
-            <input id="ct-senha" type="password" value={f.senha_email} onChange={set('senha_email')} required={editando === 'nova'} autoComplete="new-password" className={input} />
-          </div>
+      {contas.map((c) => (f?.id === c.id ? (
+        <form key={c.id} onSubmit={salvar} className="mb-2 rounded-2xl border border-black/5 bg-white p-5 space-y-4 animate-fade-up">
+          <p className="text-sm font-extrabold text-brand-950">{c.endereco}</p>
           <div>
             <label htmlFor="ct-nome" className={rotulo}>Nome que o cliente vê</label>
-            <input id="ct-nome" value={f.nome} onChange={set('nome')} maxLength={80} className={input} />
+            <input id="ct-nome" value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} maxLength={80} className={input} />
           </div>
           <div>
             <label htmlFor="ct-ass" className={rotulo}>Assinatura</label>
-            <textarea id="ct-ass" value={f.assinatura} onChange={set('assinatura')} rows={3} maxLength={1000} className={`${input} resize-y`} />
+            <textarea id="ct-ass" value={f.assinatura} onChange={(e) => setF({ ...f, assinatura: e.target.value })} rows={3} maxLength={1000} className={`${input} resize-y`} />
           </div>
+          <label className="flex items-center gap-2.5 text-sm font-medium text-brand-950">
+            <input type="checkbox" checked={!f.oculta} onChange={(e) => setF({ ...f, oculta: !e.target.checked })} /> Mostrar esta caixa no sistema
+          </label>
           {pedeSenha && (
             <div>
               <label htmlFor="ct-geral" className={rotulo}>Senha geral do sistema</label>
@@ -334,15 +296,21 @@ function Contas({ contas, dominio, onMudou, onFechar, onAuthError }) {
             </div>
           )}
           {erro && <p role="alert" className="rounded-xl bg-flame-50 px-4 py-2.5 text-xs font-bold text-flame-600">{erro}</p>}
-          <div className="flex flex-wrap items-center gap-3">
-            <button type="submit" disabled={salvando} className={primario}>
-              {salvando && <LoaderCircle size={15} className="animate-spin" />} {editando === 'nova' ? 'Conectar caixa' : 'Salvar'}
-            </button>
-            {contas.length > 0 && <button type="button" onClick={() => setEditando(null)} className="py-2 text-sm font-bold text-slate-500">Cancelar</button>}
-            {editando !== 'nova' && <button type="button" onClick={desligar} disabled={salvando} className="ml-auto py-2 text-sm font-bold text-flame-600">Tirar do sistema</button>}
+          <div className="flex items-center gap-3">
+            <button type="submit" disabled={salvando} className={primario}>{salvando && <LoaderCircle size={15} className="animate-spin" />} Salvar</button>
+            <button type="button" onClick={() => setF(null)} className="py-2 text-sm font-bold text-slate-500">Cancelar</button>
           </div>
         </form>
-      ) : <button onClick={() => abrir('nova')} className={`${primario} mt-3`}>Conectar outra caixa</button>}
+      ) : (
+        <button key={c.id} onClick={() => { setF(c); setErro(''); }} className="w-full mb-2 flex items-center gap-3 rounded-2xl border border-black/5 bg-white px-4 py-3 text-left hover:bg-black/[0.03] transition-colors">
+          <Mail size={17} className="text-slate-400 shrink-0" />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-bold text-brand-950">{c.endereco}</span>
+            <span className="block truncate text-xs text-slate-400">{c.oculta ? 'Escondida do sistema' : `Assina como ${c.nome}`}</span>
+          </span>
+          <span className="text-xs font-bold text-slate-500">Editar</span>
+        </button>
+      )))}
     </div>
   );
 }
@@ -361,8 +329,8 @@ const Esqueleto = () => (
 );
 
 export default function Emails({ onAuthError }) {
-  const [contas, setContas] = useState(null);
-  const [dominio, setDominio] = useState('');
+  const [todas, setTodas] = useState(null); // inclui as escondidas
+  const contas = useMemo(() => todas?.filter((c) => !c.oculta), [todas]);
   const [contaId, setContaId] = useState(null);
   const [pastas, setPastas] = useState([]);
   const [pasta, setPasta] = useState('INBOX');
@@ -390,14 +358,13 @@ export default function Emails({ onAuthError }) {
 
   const falhou = useCallback((err) => !onAuthError(err) && err.message, [onAuthError]);
 
-  const carregarContas = useCallback(async (escolher) => {
+  const carregarContas = useCallback(async () => {
+    setErro('');
     try {
       const r = await emailsApi.contas();
-      setDominio(r.dominio);
-      setContas(r.contas);
-      setContaId((atual) => escolher || (r.contas.some((c) => c.id === atual) ? atual : r.contas[0]?.id ?? null));
-      if (!r.contas.length) setVerContas(true);
-      else if (escolher) setVerContas(false);
+      const visiveis = r.contas.filter((c) => !c.oculta);
+      setTodas(r.contas);
+      setContaId((atual) => (visiveis.some((c) => c.id === atual) ? atual : visiveis[0]?.id ?? null));
     } catch (err) {
       setErro(falhou(err) || '');
     }
@@ -438,17 +405,18 @@ export default function Emails({ onAuthError }) {
     if (!contaId) return;
     if (!silent) setAtualizando(true);
     try {
-      const [r, p] = await Promise.all([emailsApi.listar(contaId, { pasta, busca }), emailsApi.pastas(contaId)]);
+      const r = await emailsApi.listar(contaId, { pasta, busca });
       if (chaveAtual.current !== chave) return;
       setLista((antes) => {
         // mantém as páginas mais antigas já abertas com "Carregar mais"
-        const menor = r.mensagens.at(-1)?.uid ?? 0;
-        const antigas = (antes?.mensagens || []).filter((m) => m.uid < menor);
+        const novas = new Set(r.mensagens.map((m) => m.uid));
+        const menor = r.mensagens.at(-1)?.ordem ?? 0;
+        const antigas = r.total > r.mensagens.length ? (antes?.mensagens || []).filter((m) => m.ordem <= menor && !novas.has(m.uid)) : [];
         const nova = { total: r.total, mensagens: [...r.mensagens, ...antigas] };
         listas.current.set(chave, nova);
         return nova;
       });
-      setPastas(p);
+      setPastas(r.pastas);
       setErro('');
     } catch (err) {
       if (chaveAtual.current === chave) setErro(falhou(err) || '');
@@ -557,7 +525,7 @@ export default function Emails({ onAuthError }) {
     } catch {
       // rascunho ilegível: começa em branco
     }
-    if (r?.texto && contas.some((c) => c.id === Number(r.conta)) && confirm(`Continuar o e-mail que não foi enviado${r.para ? ` para ${r.para}` : ''}?`)) setCompondo(r);
+    if (r?.texto && contas.some((c) => c.id === r.conta) && confirm(`Continuar o e-mail que não foi enviado${r.para ? ` para ${r.para}` : ''}?`)) setCompondo(r);
     else {
       localStorage.removeItem(RASCUNHO);
       setCompondo({ titulo: 'Novo e-mail', conta: contaId, para: '', cc: '', cco: '', assunto: '', texto: '', origem: null });
@@ -581,16 +549,24 @@ export default function Emails({ onAuthError }) {
     }
   };
 
-  if (!contas) return erro ? <p role="alert" className="p-8 text-sm font-medium text-slate-500">{erro}</p> : <Esqueleto />;
+  if (!contas) {
+    if (!erro) return <Esqueleto />;
+    return (
+      <div role="alert" className="h-full flex flex-col items-center justify-center gap-4 p-8 text-center">
+        <p className="text-sm font-medium text-slate-500">{erro}</p>
+        <button onClick={carregarContas} className={primario}><RefreshCw size={15} /> Tentar de novo</button>
+      </div>
+    );
+  }
 
   const pastaAtual = pastas.find((p) => p.caminho === pasta);
   const papel = pasta.toUpperCase() === 'INBOX' ? 'entrada' : pastaAtual?.papel;
   const enviadas = papel === 'enviados' || papel === 'rascunhos';
   const naLista = lista?.mensagens.find((m) => m.uid === aberta);
 
-  if (verContas) {
+  if (verContas || !contas.length) {
     return (
-      <Contas contas={contas} dominio={dominio} onMudou={carregarContas} onFechar={() => setVerContas(false)} onAuthError={onAuthError} />
+      <Contas contas={todas} onMudou={carregarContas} onFechar={() => setVerContas(false)} onAuthError={onAuthError} />
     );
   }
 
@@ -631,7 +607,7 @@ export default function Emails({ onAuthError }) {
               value={`${contaId}|${pasta}`}
               onChange={(e) => {
                 const i = e.target.value.indexOf('|');
-                ir(Number(e.target.value.slice(0, i)), e.target.value.slice(i + 1));
+                ir(e.target.value.slice(0, i), e.target.value.slice(i + 1));
               }}
               className="flex-1 min-w-0 !bg-transparent py-2 text-sm font-extrabold text-brand-950 outline-none"
             >

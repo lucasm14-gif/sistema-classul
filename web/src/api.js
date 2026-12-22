@@ -408,16 +408,13 @@ export const testesApi = {
 const qs = (o) => new URLSearchParams(o).toString();
 export const emailsApi = {
   contas: () => request('/api/emails/contas'),
-  conectar: (dados) => request('/api/emails/contas', { method: 'POST', body: json(dados) }),
-  editar: (id, dados) => request(`/api/emails/contas/${id}`, { method: 'PUT', body: json(dados) }),
-  desligar: (id, senha) => request(`/api/emails/contas/${id}/desligar`, { method: 'POST', body: json({ senha }) }),
-  pastas: (id) => request(`/api/emails/${id}/pastas`),
+  editar: (id, dados) => request(`/api/emails/contas/${encodeURIComponent(id)}`, { method: 'PUT', body: json(dados) }),
   listar: (id, { pasta, pular = 0, busca = '' }) => request(`/api/emails/${id}/mensagens?${qs({ pasta, pular, busca })}`),
-  ler: (id, pasta, uid) => request(`/api/emails/${id}/mensagens/${uid}?${qs({ pasta })}`),
+  ler: (id, pasta, uid) => request(`/api/emails/${id}/mensagens/${encodeURIComponent(uid)}?${qs({ pasta })}`),
   agir: (id, dados) => request(`/api/emails/${id}/acoes`, { method: 'POST', body: json(dados) }),
   enviar: (id, dados) => request(`/api/emails/${id}/enviar`, { method: 'POST', body: json(dados) }),
   anexo: async (id, pasta, uid, parte) => {
-    const res = await fetch(`/api/emails/${id}/mensagens/${uid}/anexo?${qs({ pasta, parte })}`, { headers: { Authorization: `Bearer ${getToken()}` } });
+    const res = await fetch(`/api/emails/${id}/mensagens/${encodeURIComponent(uid)}/anexo?${qs({ pasta, parte })}`, { headers: { Authorization: `Bearer ${getToken()}` } });
     if (res.status === 401) throw new AuthError('Sessão inválida');
     if (!res.ok) throw new Error('Não consegui baixar o anexo.');
     return res.blob();

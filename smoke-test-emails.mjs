@@ -1,10 +1,13 @@
-// Testa a caixa de e-mails com servidores IMAP e SMTP de mentira, na própria máquina.
-// Nada sai para a internet; o banco é o pg-mem.
+// Testa a caixa de e-mails com a ponte de verdade (tools/email/ponte.py) sobre caixas inventadas
+// numa pasta temporária, e um sendmail de mentira. Nada sai para a internet; o banco é o pg-mem.
+// Precisa de python3.
 process.env.API_TOKEN = 'teste-token';
-import { createRequire } from 'node:module';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { newDb } from 'pg-mem';
-import { SMTPServer } from 'smtp-server';
-const hoodiecrow = createRequire(import.meta.url)('hoodiecrow-imap');
+import ssh2 from 'ssh2';
 
 const { _setPoolForTests, q } = await import('./lib/db.js');
 _setPoolForTests(new (newDb().adapters.createPg().Pool)());
@@ -32,21 +35,29 @@ const rica = m([
 // texto puro em 8 bits, como muitos programas mandam: os bytes são UTF-8 (ou iso-8859-1) de verdade
 const cru = (charset, codif) => ({ raw: Buffer.from(['From: a@exemplo.com', 'To: vendas@classul.com.br', `Subject: Cru ${charset}`, 'MIME-Version: 1.0', `Content-Type: text/plain; charset=${charset}`, 'Content-Transfer-Encoding: 8bit', '', 'Olá, a produção está aprovada'].join('\r\n'), codif).toString('latin1') });
 const caixa = [cru('utf-8', 'utf8'), cru('iso-8859-1', 'latin1')].concat(Array.from({ length: 43 }, (_, i) => simples(i + 3)), rica);
-const imap = hoodiecrow({
-  plugins: ['ID', 'SASL-IR', 'AUTH-PLAIN', 'NAMESPACE', 'UIDPLUS', 'MOVE', 'SPECIAL-USE', 'UNSELECT', 'LITERALPLUS'],
-  users: { 'vendas@classul.com.br': { password: 'segredo1' } },
-  storage: { INBOX: { messages: caixa }, '': { separator: '.', folders: { INBOX: {}, Sent: { 'special-use': '\\Sent' }, Trash: { 'special-use': '\\Trash' }, Junk: { 'special-use': '\\Junk' } } } }
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'classul-emails-'));
+const base = path.join(tmp, 'mail');
+const pastaNova = (...p) => ['cur', 'new', 'tmp'].forEach((s) => fs.mkdirSync(path.join(base, ...p, s), { recursive: true }));
+pastaNova('vendas'); pastaNova('vendas', '.spam'); pastaNova('vendas', '.Or&AOc-amentos'); pastaNova('contato');
+caixa.forEach((c, i) => fs.writeFileSync(path.join(base, 'vendas', 'new', `${1790000000 + i}.M${i}P1.teste,S=${c.raw.length}`), Buffer.from(c.raw, 'latin1')));
+const saiu = path.join(tmp, 'saiu');
+fs.mkdirSync(saiu);
+const sendmail = path.join(tmp, 'sendmail');
+fs.writeFileSync(sendmail, `#!/bin/bash\ncase "$*" in *naoexiste*) echo "550 sem usuario"; exit 1;; esac\nn=$(ls "${saiu}" | grep -c "eml$" | tr -d ' ')\ncat > "${saiu}/$n.eml"\necho "$*" > "${saiu}/$n.eml.args"\n`, { mode: 0o755 });
+const ponte = (pedido) => new Promise((r) => {
+  const p = spawn('python3', ['-I', new URL('./tools/email/ponte.py', import.meta.url).pathname, base, sendmail]);
+  const o = [];
+  p.stdout.on('data', (d) => o.push(d));
+  p.stderr.pipe(process.stderr);
+  p.on('close', () => r(Buffer.concat(o)));
+  p.stdin.end(pedido);
 });
-await new Promise((r) => imap.listen(3193, r));
-const recebidos = [];
-const smtp = new SMTPServer({
-  authOptional: false, allowInsecureAuth: true, disabledCommands: ['STARTTLS'],
-  onAuth: (a, s, cb) => (a.username === 'vendas@classul.com.br' && a.password === 'segredo1' ? cb(null, { user: 1 }) : cb(new Error('não'))),
-  onRcptTo: (e, s, cb) => (e.address.startsWith('naoexiste') ? cb(Object.assign(new Error('sem usuário'), { responseCode: 550 })) : cb()),
-  onData: (st, s, cb) => { const p = []; st.on('data', (d) => p.push(d)); st.on('end', () => { recebidos.push({ para: s.envelope.rcptTo.map((x) => x.address), raw: Buffer.concat(p).toString() }); cb(); }); }
-});
-await new Promise((r) => smtp.listen(3194, r));
-emails._setServidorParaTestes({ imap: { host: '127.0.0.1', port: 3193, secure: false, doSTARTTLS: false }, smtp: { host: '127.0.0.1', port: 3194, secure: false, ignoreTLS: true } });
+const recebido = (n) => {
+  const f = path.join(saiu, `${n}.eml`);
+  return fs.existsSync(f) ? { raw: fs.readFileSync(f, 'utf8'), args: fs.readFileSync(`${f}.args`, 'utf8').trim() } : { raw: '', args: '' };
+};
+emails._setPonteParaTestes(ponte);
 const srv = app.listen(3195);
 const api = async (metodo, rota, corpo, token = 'teste-token') => {
   const r = await fetch(`http://127.0.0.1:3195/api/emails${rota}`, { method: metodo, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: corpo && JSON.stringify(corpo) });
@@ -55,27 +66,37 @@ const api = async (metodo, rota, corpo, token = 'teste-token') => {
   return { s: r.status, d, h: r.headers };
 };
 
-// contas
+// caixas
 confere('sem login não entra', (await api('GET', '/contas', null, 'errado')).s === 401);
-confere('senha errada da caixa é recusada', (await api('POST', '/contas', { endereco: 'vendas', senha_email: 'x' })).s === 409);
-confere('outro domínio é recusado', (await api('POST', '/contas', { endereco: 'a@gmail.com', senha_email: 'x' })).s === 400);
-const nova = await api('POST', '/contas', { endereco: 'vendas@classul.com.br', senha_email: 'segredo1', nome: 'Classul Vendas', assinatura: 'Equipe Classul' });
-confere('conecta a caixa', nova.s === 201, nova);
-const id = nova.d.id;
-const guardado = (await q('SELECT * FROM email_accounts')).rows[0];
-confere('a senha fica cifrada no banco', !JSON.stringify(guardado).includes('segredo1'));
-confere('a senha nunca volta para a tela', !JSON.stringify((await api('GET', '/contas')).d).match(/segredo1|secret/));
+const cs = (await api('GET', '/contas')).d;
+confere('as caixas da hospedagem aparecem sozinhas', cs.contas?.map((c) => c.endereco).join() === 'contato@classul.com.br,vendas@classul.com.br', cs);
+const id = 'vendas';
 const { rows: [f] } = await q("INSERT INTO employees (name) VALUES ('Teste') RETURNING id");
 const login = await import('./lib/login.js');
 await login.definirPin(f.id, '482916');
 const pin = (await login.entrar({ nome: 'Teste', pin: '482916' })).token;
-confere('com PIN lê os e-mails', (await api('GET', '/contas', null, pin)).s === 200);
-confere('com PIN não liga caixa sem a senha geral', (await api('POST', '/contas', { endereco: 'vendas', senha_email: 'segredo1' }, pin)).s === 403);
-confere('com PIN não desliga caixa', (await api('POST', `/contas/${id}/desligar`, {}, pin)).s === 403);
+confere('com PIN lê os e-mails', (await api('GET', `/${id}/mensagens?pasta=INBOX`, null, pin)).s === 200);
+confere('com PIN não muda a caixa sem a senha geral', (await api('PUT', `/contas/${id}`, { nome: 'x' }, pin)).s === 403);
+await api('PUT', `/contas/${id}`, { nome: 'Classul Vendas', assinatura: 'Equipe Classul' });
+confere('guarda nome e assinatura', (await api('GET', '/contas')).d.contas[1].assinatura === 'Equipe Classul');
+await api('PUT', '/contas/contato', { nome: 'Classul', oculta: true });
+confere('caixa escondida não abre', (await api('GET', '/contato/mensagens?pasta=INBOX')).s === 404);
+confere('caixa inventada ou caminho não abre', (await api('GET', '/..%2F..%2Fetc/mensagens?pasta=INBOX')).s === 404 && (await api('GET', `/${id}/mensagens?pasta=${encodeURIComponent('../contato')}`)).s === 404);
+
+const est = await fetch('http://127.0.0.1:3195/api/emails/estado').then((r) => r.json());
+confere('estado público diz só a quantidade', JSON.stringify(est) === '{"conectado":true,"caixas":2}', est);
+
+// chave
+const chave = await fetch('http://127.0.0.1:3195/api/emails/chave-publica').then((r) => r.text());
+confere('chave pública sem login, no formato certo', /^ssh-ed25519 [A-Za-z0-9+/=]{68}$/.test(chave), chave);
+confere('chave é sempre a mesma', chave === (await fetch('http://127.0.0.1:3195/api/emails/chave-publica').then((r) => r.text())));
+confere('parte secreta fica cifrada no banco', !(await q('SELECT secret FROM email_ponte')).rows[0].secret.includes('PRIVATE KEY'));
 
 // leitura
-const ps = (await api('GET', `/${id}/pastas`)).d;
-confere('pastas em português e em ordem', ps.slice?.(0, 2).map((p) => p.nome).join() === 'Entrada,Enviados', ps);
+const pastasDe = async () => (await api('GET', `/${id}/mensagens?pasta=INBOX`)).d.pastas || [];
+const ps = await pastasDe();
+confere('pastas em português e em ordem', ps.slice?.(0, 2).map((p) => p.nome).join() === 'Entrada,Spam', ps);
+confere('pasta com acento no nome', ps.some((p) => p.nome === 'Orçamentos'), ps);
 confere('conta as não lidas', ps[0]?.nao_lidas === 46, ps[0]);
 const l1 = (await api('GET', `/${id}/mensagens?pasta=INBOX`)).d;
 confere('lista 40, mais nova primeiro', l1.total === 46 && l1.mensagens?.length === 40 && l1.mensagens[0].assunto === 'Orçamento de placas', l1.mensagens?.[0] || l1);
@@ -94,16 +115,16 @@ const msg = (await api('GET', `/${id}/mensagens/${uid}?pasta=INBOX`)).d;
 confere('corpo com acento (iso-8859-1)', msg.html?.includes('Olá, 10 placas'), msg);
 confere('imagem embutida aparece no corpo', msg.html?.includes(`data:image/png;base64,${PNG}`));
 confere('anexo listado, imagem do corpo não', msg.anexos?.length === 1 && msg.anexos[0].nome === 'pedido.pdf', msg.anexos);
-confere('abrir marca como lida', (await api('GET', `/${id}/pastas`)).d[0].nao_lidas === 43);
+confere('abrir marca como lida', (await pastasDe())[0].nao_lidas === 43);
 const anexo = await api('GET', `/${id}/mensagens/${uid}/anexo?pasta=INBOX&parte=${msg.anexos?.[0].parte}`);
 confere('baixa o anexo, só como arquivo', anexo.d === '%PDF-teste' && anexo.h.get('content-type') === 'application/octet-stream', anexo.d);
-confere('mensagem que não existe', (await api('GET', `/${id}/mensagens/99999?pasta=INBOX`)).s === 404);
+confere('mensagem que não existe', (await api('GET', `/${id}/mensagens/99999.nada?pasta=INBOX`)).s === 404);
 
 // envio
 const env = await api('POST', `/${id}/enviar`, { para: 'compras@exemplo.com', cco: 'dono@exemplo.com', assunto: 'Re: Orçamento de placas', texto: 'Olá!\nSegue o orçamento <10>.', origem: { pasta: 'INBOX', uid, modo: 'responder' }, anexos: [{ nome: 'orçamento.pdf', tipo: 'application/pdf', base64: Buffer.from('ola').toString('base64') }] });
 confere('responde', env.s === 200 && !env.d.aviso, env);
-const r0 = recebidos[0] || { para: [], raw: '' };
-confere('entregue a todos, com o Cco escondido', r0.para.join() === 'compras@exemplo.com,dono@exemplo.com' && !r0.raw.includes('dono@exemplo.com'));
+const r0 = recebido(0);
+confere('entregue a todos, com o Cco escondido', r0.args === '-oi -f vendas@classul.com.br -- compras@exemplo.com dono@exemplo.com' && !r0.raw.includes('dono@exemplo.com'));
 confere('resposta fica na mesma conversa', /In-Reply-To: <rica@exemplo.com>/i.test(r0.raw) && /References: <antes@exemplo.com>\s+<rica@exemplo.com>/i.test(r0.raw), r0.raw.slice(0, 600));
 confere('remetente com nome', /From: Classul Vendas <vendas@classul.com.br>/.test(r0.raw));
 const enviados = (await api('GET', `/${id}/mensagens?pasta=Sent`)).d;
@@ -111,13 +132,13 @@ const copia = (await api('GET', `/${id}/mensagens/${enviados.mensagens?.[0]?.uid
 confere('cópia em Enviados com texto, assinatura e citação', enviados.total === 1 && copia.html?.includes('&lt;10&gt;') && copia.html.includes('Equipe Classul') && copia.html.includes('João Conceição') && copia.html.includes('Olá, 10 placas'), copia);
 confere('script do original não vai na citação', copia.html && !copia.html.includes('<script'));
 confere('original marcada como respondida', (await api('GET', `/${id}/mensagens?pasta=INBOX`)).d.mensagens[0].respondida);
-await api('POST', `/${id}/enviar`, { para: 'x@exemplo.com', assunto: 'Enc: teste', texto: 'veja', origem: { pasta: 'INBOX', uid, modo: 'encaminhar' } });
-confere('encaminha com o anexo original', recebidos[1]?.raw.includes('pedido.pdf') && recebidos[1].raw.includes(Buffer.from('%PDF-teste').toString('base64')));
+const enc = await api('POST', `/${id}/enviar`, { para: 'x@exemplo.com', assunto: 'Enc: teste', texto: 'veja', origem: { pasta: 'INBOX', uid, modo: 'encaminhar' } });
+confere('encaminha com o anexo original', recebido(1).raw.includes('pedido.pdf') && recebido(1).raw.includes(Buffer.from('%PDF-teste').toString('base64')), enc);
 confere('destinatário inválido', (await api('POST', `/${id}/enviar`, { para: 'fulano' })).s === 400);
 const rec = await api('POST', `/${id}/enviar`, { para: 'naoexiste@exemplo.com', texto: 'a' });
-confere('destinatário recusado avisa o motivo', rec.s === 422 && rec.d.error.includes('naoexiste@exemplo.com'), rec);
+confere('destinatário recusado avisa o motivo', rec.s === 422 && rec.d.error.includes('550 sem usuario'), rec);
 await api('POST', `/${id}/enviar`, { para: 'a@exemplo.com', assunto: 'x\r\nBcc: invasor@exemplo.com', texto: 'a' });
-confere('assunto não injeta cabeçalho', recebidos.at(-1).para.length === 1 && !/^Bcc:/im.test(recebidos.at(-1).raw));
+confere('assunto não injeta cabeçalho', recebido(2).args.endsWith('-- a@exemplo.com') && recebido(2).raw && !/^Bcc:/im.test(recebido(2).raw));
 const grande = await api('POST', `/${id}/enviar`, { para: 'a@exemplo.com', anexos: [{ nome: 'g', base64: Buffer.alloc(3.1 * 1024 * 1024).toString('base64') }] });
 confere('anexo acima de 3 MB explica o limite', grande.s === 413 && /3 MB/.test(grande.d.error || ''), grande);
 
@@ -130,9 +151,36 @@ await api('POST', `/${id}/acoes`, { pasta: 'Trash', uids: [lixo.mensagens?.[0].u
 confere('dá para devolver à entrada', (await api('GET', `/${id}/mensagens?pasta=INBOX`)).d.total === 46);
 const arq = await api('POST', `/${id}/acoes`, { pasta: 'INBOX', uids: [l2.mensagens?.[0].uid], acao: 'arquivo' });
 confere('arquiva criando a pasta que falta', arq.s === 200, arq);
-confere('ação desconhecida é recusada', (await api('POST', `/${id}/acoes`, { pasta: 'INBOX', uids: [1], acao: 'apagar' })).s === 400);
-confere('desligar mantém a caixa no servidor', (await api('POST', `/contas/${id}/desligar`, {})).s === 200 && (await api('GET', `/${id}/pastas`)).s === 404);
+confere('ação desconhecida é recusada', (await api('POST', `/${id}/acoes`, { pasta: 'INBOX', uids: [uid], acao: 'apagar' })).s === 400);
+confere('nenhuma mensagem some do disco', fs.readdirSync(base, { recursive: true }).filter((n) => /1790\d+\.M/.test(n)).length === 46);
+
+// a mesma ponte por SSH de verdade, num servidor local
+const daCasa = ssh2.utils.generateKeyPairSync('ed25519');
+let liberada = true;
+const sshd = new ssh2.Server({ hostKeys: [daCasa.private] }, (c) => {
+  c.on('error', () => {});
+  c.on('authentication', (a) => (liberada && a.method === 'publickey' && a.key.data.toString('base64') === chave.split(' ')[1] ? a.accept() : a.reject()));
+  c.on('session', (aceita) => aceita().on('exec', (sim) => {
+    const canal = sim(); let t = '';
+    canal.on('data', (d) => { t += d; if (t.endsWith('\n')) ponte(t).then((o) => { canal.write(o); canal.exit(0); canal.end(); }); });
+  }));
+});
+await new Promise((r) => sshd.listen(0, '127.0.0.1', r));
+const tentar = async (casa) => {
+  emails._setHospedagemParaTestes({ host: '127.0.0.1', port: sshd.address().port, chave: casa });
+  return (await api('GET', `/${id}/mensagens?pasta=INBOX`)).d;
+};
+const lib = {};
+const certa = daCasa.public.split(' ')[1];
+lib.ok = (await tentar(certa)).total;
+lib.trocado = (await tentar('outra')).error;
+liberada = false;
+lib.negado = (await tentar(certa)).error;
+confere('SSH: conecta com a chave do sistema e lê a caixa', lib.ok === 45, lib);
+confere('SSH: recusa servidor com outra identidade', /não respondeu/.test(lib.trocado || ''), lib);
+confere('SSH: chave não liberada explica o motivo', /não liberou a chave/.test(lib.negado || ''), lib);
 
 console.log(`\n${ok} ok, ${falhas} falha(s)`);
-srv.close(); smtp.close();
+srv.close(); sshd.close();
+fs.rmSync(tmp, { recursive: true });
 process.exit(falhas ? 1 : 0);
