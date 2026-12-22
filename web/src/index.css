@@ -828,7 +828,21 @@ input.busca-geral:focus-visible {
 /* Mesa da impressora: malha de pontos atrás da arte. */
 .mesa-mimaki {
   background-color: var(--color-slate-50);
-  background-image: radial-gradient(var(--color-slate-300) 1px, transparent 1px);
-  background-size: 18px 18px;
-  background-position: center;
+}
+.mesa-mimaki svg {
+  touch-action: none;
+}
+.mesa-mimaki .regua {
+  fill: var(--color-slate-500);
+  font-family: var(--font-mono);
+}
+.mesa-mimaki .pecas {
+  cursor: grab;
+  outline: none;
+}
+.mesa-mimaki .pecas.presa {
+  cursor: default;
+}
+.mesa-mimaki .pecas.arrastando {
+  cursor: grabbing;
 }

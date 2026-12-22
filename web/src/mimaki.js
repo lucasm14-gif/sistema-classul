@@ -25,7 +25,8 @@ export const mimaki = {
   estado: () => pedir('/estado').then((r) => r.json()),
   enviarArte: (file) => post(`/arte?nome=${encodeURIComponent(file.name)}`, file),
   previa: (id) => pedir(`/previa?id=${id}`).then((r) => r.blob()),
-  imprimir: (id) => post(`/imprimir?id=${id}`),
+  ajustar: (id, ajustes) => post(`/ajustes?id=${id}&${new URLSearchParams(ajustes)}`),
+  imprimir: (id, revisao = '') => post(`/imprimir?id=${id}&revisao=${revisao}`),
   parar: () => post('/parar'),
   continuar: () => post('/continuar')
 };

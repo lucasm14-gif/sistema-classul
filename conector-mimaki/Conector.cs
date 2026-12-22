@@ -1,5 +1,7 @@
 // Conector da Mimaki UJF-3042FX: roda no computador ligado a maquina pelo USB e atende a aba
 // Mimaki do sistema Classul em http://127.0.0.1:47042. Converte EPS/PDF e imprime sem o RasterLink.
+// O zero da mesa e o canto direito de baixo, como na tela do RasterLink. A maquina recebe as linhas da mais
+// longe para a mais perto do zero: a margem vertical vai em branco no fim e a horizontal no comeco da linha.
 // Configuracao fixa: 720x1200 dpi, 16 passes, perfil PET F104094, branco 0, primer 100 so onde ha arte.
 using System;
 using System.Diagnostics;
@@ -24,6 +26,52 @@ interface IPorta
 delegate void Aviso(long feito, long total);
 
 class Parado : Exception { }
+class Cancelado : Exception { }
+class NaoCabe : Exception { public NaoCabe(string m) : base(m) { } }
+delegate bool Desistir();
+
+// O que a pessoa escolheu na aba. Medidas em mm; escala 1 = tamanho real; giro no sentido do relogio, depois do espelho.
+class Ajustes
+{
+    public double X, Y, EscalaX = 1, EscalaY = 1, EntreX, EntreY, CorteCima, CorteBaixo, CorteEsq, CorteDir;
+    public int Giro, Colunas = 1, Linhas = 1;
+    public bool Espelho;
+
+    static double Num(Dictionary<string, string> d, string k, double padrao, double min, double max)
+    {
+        string t; double v;
+        if (!d.TryGetValue(k, out t)) return padrao;
+        if (!double.TryParse(t, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out v) || !(v >= min && v <= max))
+            throw new Recusa(400, "Confira os ajustes: h\u00e1 um valor fora do limite.");
+        return v;
+    }
+
+    public static Ajustes Ler(string consulta)
+    {
+        Dictionary<string, string> d = new Dictionary<string, string>();
+        foreach (string p in consulta.Split('&')) { int i = p.IndexOf('='); if (i > 0) d[p.Substring(0, i)] = Uri.UnescapeDataString(p.Substring(i + 1)); }
+        Ajustes a = new Ajustes();
+        a.X = Num(d, "x", 0, 0, 300); a.Y = Num(d, "y", 0, 0, 420);
+        a.EscalaX = Num(d, "escalaX", 1, 0.01, 10); a.EscalaY = Num(d, "escalaY", 1, 0.01, 10);
+        a.EntreX = Num(d, "entreX", 0, 0, 300); a.EntreY = Num(d, "entreY", 0, 0, 420);
+        a.CorteCima = Num(d, "corteCima", 0, 0, 5000); a.CorteBaixo = Num(d, "corteBaixo", 0, 0, 5000);
+        a.CorteEsq = Num(d, "corteEsq", 0, 0, 5000); a.CorteDir = Num(d, "corteDir", 0, 0, 5000);
+        double g = Num(d, "giro", 0, 0, 270), c = Num(d, "colunas", 1, 1, 300), l = Num(d, "linhas", 1, 1, 420);
+        if (g % 90 != 0 || c != Math.Floor(c) || l != Math.Floor(l)) throw new Recusa(400, "Confira os ajustes: h\u00e1 um valor fora do limite.");
+        a.Giro = (int)g; a.Colunas = (int)c; a.Linhas = (int)l; a.Espelho = Num(d, "espelho", 0, 0, 1) == 1;
+        return a;
+    }
+
+    public bool Deitado { get { return Giro == 90 || Giro == 270; } }
+
+    public string Json()
+    {
+        return "{\"x\":" + Servico.N(X) + ",\"y\":" + Servico.N(Y) + ",\"escalaX\":" + Servico.N(EscalaX) + ",\"escalaY\":" + Servico.N(EscalaY)
+            + ",\"giro\":" + Giro + ",\"espelho\":" + (Espelho ? "1" : "0") + ",\"colunas\":" + Colunas + ",\"linhas\":" + Linhas
+            + ",\"entreX\":" + Servico.N(EntreX) + ",\"entreY\":" + Servico.N(EntreY) + ",\"corteCima\":" + Servico.N(CorteCima)
+            + ",\"corteBaixo\":" + Servico.N(CorteBaixo) + ",\"corteEsq\":" + Servico.N(CorteEsq) + ",\"corteDir\":" + Servico.N(CorteDir) + "}";
+    }
+}
 
 static class Envio
 {
@@ -62,7 +110,9 @@ static class Envio
 class Trabalho
 {
     public string Arquivo;                 // arquivo pronto para a maquina
-    public double LargMm, AltMm;
+    public double LargMm, AltMm;           // uma peca, ja com escala, giro e corte
+    public double ArteL, ArteA;             // a arte inteira em 100%
+    public double FolhaL, FolhaA;          // da margem ate a ultima copia, contando do zero da mesa
     public long[] Pontos = new long[5];    // C M Y K primer
 }
 
@@ -110,7 +160,59 @@ class TiffCmyk : IDisposable
         while (n < Larg * 4) { k = f.Read(b, n, Larg * 4 - n); if (k <= 0) throw new Exception("Imagem convertida incompleta."); n += k; }
     }
 
+    // So um pedaco da linha: usado para girar sem carregar a imagem inteira.
+    public void Pedaco(int y, int x, int n, byte[] b, int em)
+    {
+        f.Position = faixa[y / porFaixa] + (long)(y % porFaixa) * Larg * 4 + (long)x * 4;
+        int t = 0, k;
+        while (t < n * 4) { k = f.Read(b, em + t, n * 4 - t); if (k <= 0) throw new Exception("Imagem convertida incompleta."); t += k; }
+    }
+
     public void Dispose() { r.Close(); }
+}
+
+// Entrega as linhas da peca como ela vai ficar na mesa: cortada, espelhada e girada.
+class Peca
+{
+    const int FAIXA = 512;
+    public readonly int Larg, Alt;
+    readonly TiffCmyk im; readonly Ajustes a; readonly int x0, y0, pw, ph; readonly byte[] lin; byte[] bloco; int de = -1;
+
+    public Peca(TiffCmyk im, Ajustes a, double resX, double resY)
+    {
+        this.im = im; this.a = a;
+        x0 = Px(a.CorteEsq, resX); y0 = Px(a.CorteCima, resY);
+        pw = im.Larg - x0 - Px(a.CorteDir, resX); ph = im.Alt - y0 - Px(a.CorteBaixo, resY);
+        if (pw <= 0 || ph <= 0) throw new NaoCabe("O corte tirou a arte inteira. Diminua os valores do corte.");
+        Larg = a.Deitado ? ph : pw; Alt = a.Deitado ? pw : ph;
+        lin = new byte[im.Larg * 4];
+    }
+
+    public static int Px(double mm, double dpi) { return (int)Math.Round(mm / 25.4 * dpi); }
+
+    public void Linha(int y, byte[] o)
+    {
+        if (!a.Deitado)
+        {
+            im.Linha(y0 + (a.Giro == 180 ? ph - 1 - y : y), lin);
+            if ((a.Giro == 180) == a.Espelho) { Buffer.BlockCopy(lin, x0 * 4, o, 0, pw * 4); return; }
+            for (int x = 0, s = (x0 + pw - 1) * 4; x < pw * 4; x += 4, s -= 4) { o[x] = lin[s]; o[x + 1] = lin[s + 1]; o[x + 2] = lin[s + 2]; o[x + 3] = lin[s + 3]; }
+            return;
+        }
+        // deitada: cada linha da mesa e uma coluna da imagem
+        int c = (a.Giro == 90) == a.Espelho ? pw - 1 - y : y, b = c / FAIXA * FAIXA, n = Math.Min(FAIXA, pw - b);
+        if (b != de)
+        {
+            if (bloco == null) bloco = new byte[ph * FAIXA * 4];
+            for (int k = 0; k < ph; k++) im.Pedaco(y0 + k, x0 + b, n, bloco, k * FAIXA * 4);
+            de = b;
+        }
+        for (int x = 0; x < ph; x++)
+        {
+            int s = ((a.Giro == 90 ? ph - 1 - x : x) * FAIXA + c - b) * 4, d = x * 4;
+            o[d] = bloco[s]; o[d + 1] = bloco[s + 1]; o[d + 2] = bloco[s + 2]; o[d + 3] = bloco[s + 3];
+        }
+    }
 }
 
 static class Motor
@@ -119,7 +221,7 @@ static class Motor
     static readonly int[] DY = { 0, 97, 41, 151, 211 }, DX = { 0, 53, 179, 113, 29 };
     public static string Pasta = AppDomain.CurrentDomain.BaseDirectory;
 
-    static void Ghostscript(string temp, string args)
+    static void Ghostscript(string temp, string args, Desistir desistir)
     {
         string gs = Environment.GetEnvironmentVariable("MIMAKI_GS") ?? Path.Combine(Path.Combine(Pasta, "gs"), "gswin64c.exe");
         if (!File.Exists(gs)) throw new Exception("Faltou a pasta gs do programa. Extraia o zip inteiro.");
@@ -134,6 +236,8 @@ static class Motor
             DataReceivedEventHandler h = delegate(object o, DataReceivedEventArgs e) { if (e.Data != null) lock (s) if (s.Length < 2000) s.AppendLine(e.Data); };
             p.OutputDataReceived += h; p.ErrorDataReceived += h;
             p.Start(); p.BeginOutputReadLine(); p.BeginErrorReadLine();
+            while (!p.WaitForExit(200))
+                if (desistir()) { try { p.Kill(); } catch (InvalidOperationException) { } p.WaitForExit(); throw new Cancelado(); }
             p.WaitForExit();
             if (p.ExitCode != 0) {
                 Servico.Log("ghostscript: " + s);
@@ -153,10 +257,15 @@ static class Motor
         return a;
     }
 
-    public static void Previa(string temp, string a)
+    // Tamanho da arte pela previa: precisao de um quarto de mm.
+    public static void Previa(string temp, string a, out double larg, out double alt)
     {
-        Ghostscript(temp, "-sDEVICE=png16m -r100 -dTextAlphaBits=4 -dGraphicsAlphaBits=4 -sOutputFile=previa.png " + a);
-        if (!File.Exists(Path.Combine(temp, "previa.png"))) throw new Exception("Esta arte parece estar vazia.");
+        Ghostscript(temp, "-sDEVICE=png16m -r100 -dTextAlphaBits=4 -dGraphicsAlphaBits=4 -sOutputFile=previa.png " + a, delegate { return false; });
+        string f = Path.Combine(temp, "previa.png");
+        if (!File.Exists(f)) throw new Exception("Esta arte parece estar vazia.");
+        byte[] c = new byte[24];
+        using (FileStream p = File.OpenRead(f)) if (p.Read(c, 0, 24) < 24) throw new Exception("Esta arte parece estar vazia.");
+        larg = (c[16] << 24 | c[17] << 16 | c[18] << 8 | c[19]) / 100.0 * 25.4; alt = (c[20] << 24 | c[21] << 16 | c[22] << 8 | c[23]) / 100.0 * 25.4;
     }
 
     static int Comprimir(byte[] b, int n, byte[] o)
@@ -180,11 +289,34 @@ static class Motor
         }
     }
 
-    public static Trabalho Converter(string temp, string a, string saida, Aviso aviso)
+    static string Mm(double v) { return v.ToString("0.#", CultureInfo.GetCultureInfo("pt-BR")); }
+
+    static void Conferir(double l, double a, double folga)
     {
-        string tif = Path.Combine(temp, "arte.tif");
-        Ghostscript(temp, "-sDEVICE=tiff32nc -r720x1200 -sOutputICCProfile=maquina.icc -sOutputFile=arte.tif " + a);
-        if (!File.Exists(tif)) throw new Exception("Esta arte parece estar vazia.");
+        if (l > 300.05 + folga || a > 420.05 + folga)
+            throw new NaoCabe("Isto ocupa " + Mm(l) + " x " + Mm(a) + " mm e n\u00e3o cabe na mesa (300 de largura x 420 de altura). Mude o tamanho, a posi\u00e7\u00e3o ou as c\u00f3pias.");
+    }
+
+    // larg e alt: tamanho aproximado da arte (0 = nao sei), para recusar o que nao cabe antes de converter.
+    public static Trabalho Converter(string temp, string a, string saida, Ajustes aj, double larg, double alt, Aviso aviso, Desistir desistir)
+    {
+        if (larg > 0)
+        {
+            double pl = (larg - aj.CorteEsq - aj.CorteDir) * aj.EscalaX, pa = (alt - aj.CorteCima - aj.CorteBaixo) * aj.EscalaY;
+            if (aj.Deitado) { double t0 = pl; pl = pa; pa = t0; }
+            Conferir(aj.X + aj.Colunas * pl + (aj.Colunas - 1) * aj.EntreX, aj.Y + aj.Linhas * pa + (aj.Linhas - 1) * aj.EntreY, 0.6 * Math.Max(1, Math.Max(aj.EscalaX, aj.EscalaY)) * Math.Max(aj.Colunas, aj.Linhas));
+            if (larg * aj.EscalaX * alt * aj.EscalaY > 4 * 300 * 420) throw new NaoCabe("Esta escala deixa a arte grande demais para converter. Corte a arte no Corel.");
+        }
+        // Os pontos da maquina nao sao quadrados (720 x 1200): deitada, a arte e convertida com as resolucoes trocadas.
+        double resX = (aj.Deitado ? 1200 : 720) * aj.EscalaX, resY = (aj.Deitado ? 720 : 1200) * aj.EscalaY;
+        string tif = Path.Combine(temp, "arte.tif"), marca = Path.Combine(temp, "arte.txt"), res = Servico.N(resX) + "x" + Servico.N(resY);
+        if (!File.Exists(tif) || !File.Exists(marca) || File.ReadAllText(marca) != res)
+        {
+            File.Delete(marca); File.Delete(tif);
+            Ghostscript(temp, "-sDEVICE=tiff32nc -r" + res + " -sOutputICCProfile=maquina.icc -sOutputFile=arte.tif " + a, desistir);
+            if (!File.Exists(tif)) throw new Exception("Esta arte parece estar vazia.");
+            File.WriteAllText(marca, res);
+        }
         ushort[] masc = new ushort[65536]; int[] lim = new int[5 * 3 * 256]; byte[] cab; int posQt;
         using (BinaryReader r = new BinaryReader(File.OpenRead(Path.Combine(Path.Combine(Pasta, "dados"), "dados.bin"))))
         {
@@ -194,49 +326,59 @@ static class Motor
         }
         Trabalho t = new Trabalho();
         using (TiffCmyk im = new TiffCmyk(tif))
-        using (FileStream f = new FileStream(saida, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20))
         {
-            int w = im.Larg, h = im.Alt;
+            Peca peca = new Peca(im, aj, resX, resY);
+            int w = peca.Larg, h = peca.Alt, vaoX = Peca.Px(aj.EntreX, 720), vaoY = Peca.Px(aj.EntreY, 1200), margem = Peca.Px(aj.Y, 1200);
+            long tw = Peca.Px(aj.X, 720) + (long)aj.Colunas * w + (aj.Colunas - 1L) * vaoX, th = margem + (long)aj.Linhas * h + (aj.Linhas - 1L) * vaoY;
             t.LargMm = w / 720.0 * 25.4; t.AltMm = h / 1200.0 * 25.4; t.Arquivo = saida;
-            if (t.LargMm > 300.05 || t.AltMm > 420.05)
-                throw new Exception("A arte tem " + t.LargMm.ToString("0.#") + " x " + t.AltMm.ToString("0.#") + " mm e n\u00e3o cabe na mesa (300 de largura x 420 de altura). Diminua ou gire no Corel.");
-            BitConverter.GetBytes(h).CopyTo(cab, posQt);
-            f.Write(cab, 0, cab.Length);
-            byte[] qx = { 0x51, 0x58, 5, 1, 0, 0, 0, 0 }, pula = { 0x51, 0x52, 1, 1 }, fim = { 0x51, 0x45, 0 };
-            byte[] qd = { 0x51, 0x52, 1, 0, 0x51, 0x59, 5, 0, 0, 0, 0, 0, 0x51, 0x44, 9, 0, 1, 2, 0, 0, 1, 0, 0, 0 };
-            f.Write(qx, 0, 8);
-            int nb = (w + 7) / 8 * 2;
-            byte[] px = new byte[w * 4], l = new byte[nb], z = new byte[nb * 2 + 16];
-            for (int y = 0; y < h; y++)      // topo da arte primeiro, cada linha invertida
+            t.ArteL = im.Larg / resX * 25.4; t.ArteA = im.Alt / resY * 25.4;
+            t.FolhaL = tw / 720.0 * 25.4; t.FolhaA = th / 1200.0 * 25.4;
+            Conferir(t.FolhaL, t.FolhaA, 0);
+            int[] pos = new int[aj.Colunas];
+            for (int i = 0; i < pos.Length; i++) pos[i] = Peca.Px(aj.X, 720) + i * (w + vaoX) + w - 1;
+            using (FileStream f = new FileStream(saida, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20))
             {
-                im.Linha(y, px);
-                for (int k = 0; k < 5; k++)
+                BitConverter.GetBytes((int)th).CopyTo(cab, posQt);
+                f.Write(cab, 0, cab.Length);
+                byte[] qx = { 0x51, 0x58, 5, 1, 0, 0, 0, 0 }, pula = { 0x51, 0x52, 1, 1 }, fim = { 0x51, 0x45, 0 };
+                byte[] qd = { 0x51, 0x52, 1, 0, 0x51, 0x59, 5, 0, 0, 0, 0, 0, 0x51, 0x44, 9, 0, 1, 2, 0, 0, 1, 0, 0, 0 };
+                f.Write(qx, 0, 8);
+                int nb = ((int)tw + 7) / 8 * 2;
+                byte[] px = new byte[w * 4], l = new byte[nb], z = new byte[nb * 2 + 16];
+                for (int j = 0; j < aj.Linhas; j++)
                 {
-                    Array.Clear(l, 0, nb);
-                    int my = ((y + DY[k]) & 255) << 8, dx = DX[k], b1 = k * 768 + 256, b2 = b1 + 256, b0 = k * 768, n = 0;
-                    for (int x = 0; x < w; x++)
+                    for (int y = 0; y < h; y++)      // topo da arte primeiro, cada linha invertida
                     {
-                        int c = x * 4, v;
-                        if (k < 4) v = px[c + k]; else v = (px[c] | px[c + 1] | px[c + 2] | px[c + 3]) == 0 ? 0 : 255;
-                        if (v == 0) continue;
-                        int m = masc[my | ((x + dx) & 255)];
-                        int g = m < lim[b0 + v] ? 3 : m < lim[b1 + v] ? 2 : m < lim[b2 + v] ? 1 : 0;
-                        if (g == 0) continue;
-                        int u = w - 1 - x;
-                        l[u >> 2] |= (byte)(g << (6 - 2 * (u & 3))); n++;
+                        peca.Linha(y, px);
+                        for (int k = 0; k < 5; k++)
+                        {
+                            Array.Clear(l, 0, nb);
+                            int my = ((y + DY[k]) & 255) << 8, dx = DX[k], b1 = k * 768 + 256, b2 = b1 + 256, b0 = k * 768, n = 0;
+                            for (int x = 0; x < w; x++)
+                            {
+                                int c = x * 4, v;
+                                if (k < 4) v = px[c + k]; else v = (px[c] | px[c + 1] | px[c + 2] | px[c + 3]) == 0 ? 0 : 255;
+                                if (v == 0) continue;
+                                int m = masc[my | ((x + dx) & 255)];
+                                int g = m < lim[b0 + v] ? 3 : m < lim[b1 + v] ? 2 : m < lim[b2 + v] ? 1 : 0;
+                                if (g == 0) continue;
+                                for (int i = 0; i < pos.Length; i++) { int u = pos[i] - x; l[u >> 2] |= (byte)(g << (6 - 2 * (u & 3))); }
+                                n++;
+                            }
+                            if (n == 0) continue;
+                            t.Pontos[k] += (long)n * pos.Length;
+                            int q = Comprimir(l, nb, z);
+                            qd[15] = COD[k]; qd[18] = (byte)nb; qd[19] = (byte)(nb >> 8); qd[22] = (byte)q; qd[23] = (byte)(q >> 8);
+                            f.Write(qd, 0, qd.Length); f.Write(z, 0, q);
+                        }
+                        f.Write(pula, 0, 4);
+                        if ((y & 63) == 0) { if (desistir()) throw new Cancelado(); aviso((long)j * h + y, (long)aj.Linhas * h); }
                     }
-                    if (n == 0) continue;
-                    t.Pontos[k] += n;
-                    int q = Comprimir(l, nb, z);
-                    qd[15] = COD[k]; qd[18] = (byte)nb; qd[19] = (byte)(nb >> 8); qd[22] = (byte)q; qd[23] = (byte)(q >> 8);
-                    f.Write(qd, 0, qd.Length); f.Write(z, 0, q);
+                    for (int y = j < aj.Linhas - 1 ? vaoY : margem; y > 0; y--) f.Write(pula, 0, 4);
                 }
-                f.Write(pula, 0, 4);
-                if ((y & 255) == 0) aviso(y, h);
+                f.Write(qx, 0, 8); f.Write(fim, 0, 3);
             }
-            f.Write(qx, 0, 8); f.Write(fim, 0, 3);
         }
-        File.Delete(tif);
         long tudo = 0; foreach (long p in t.Pontos) tudo += p;
         if (tudo == 0) throw new Exception("Esta arte est\u00e1 toda em branco: n\u00e3o h\u00e1 nada para imprimir.");
         return t;
@@ -386,7 +528,7 @@ class Usb : IPorta, IDisposable
 // Estado unico do conector: uma arte por vez, uma impressao por vez.
 class Servico
 {
-    public const string VERSAO = "1.0.0", MODELO = "UJF-3042FX";
+    public const string VERSAO = "1.1.0", MODELO = "UJF-3042FX";
     static readonly string[] TINTAS = { "Magenta", "Ciano", "Amarelo", "Preto", "Branco", "Primer" };
     readonly object trava = new object();
     static readonly object travaUsb = new object();
@@ -396,6 +538,10 @@ class Servico
     bool parcial;
     double progresso;
     Trabalho pronto;
+    Ajustes ajustes = new Ajustes();
+    volatile int revisao;           // sobe a cada ajuste: so imprime a revisao que a pessoa viu na tela
+    double arteL, arteA;
+    readonly object travaConv = new object();
     volatile bool enviando, fechando;
     volatile byte[] ultimo; volatile string erroMaq = "Procurando a Mimaki..."; volatile int estado = -1;
     long pedidoEm;      // ultima vez que o sistema perguntou: sem ninguem olhando, a maquina nao e consultada
@@ -465,7 +611,7 @@ class Servico
         return b.Append('"').ToString();
     }
 
-    static string N(double d) { return d.ToString("0.####", CultureInfo.InvariantCulture); }
+    public static string N(double d) { return d.ToString("0.####", CultureInfo.InvariantCulture); }
 
     public string Estado()
     {
@@ -484,7 +630,9 @@ class Servico
         {
             b.Append(",\"trabalho\":{\"id\":" + J(id) + ",\"nome\":" + J(nome) + ",\"fase\":" + J(fase) + ",\"erro\":" + J(erro)
                 + ",\"parcial\":" + (parcial ? "true" : "false") + ",\"progresso\":" + N(progresso));
-            if (pronto != null) b.Append(",\"largura\":" + N(pronto.LargMm) + ",\"altura\":" + N(pronto.AltMm));
+            b.Append(",\"revisao\":" + revisao + ",\"ajustes\":" + ajustes.Json());
+            if (arteL > 0) b.Append(",\"arteL\":" + N(arteL) + ",\"arteA\":" + N(arteA));
+            if (pronto != null) b.Append(",\"largura\":" + N(pronto.LargMm) + ",\"altura\":" + N(pronto.AltMm) + ",\"folhaL\":" + N(pronto.FolhaL) + ",\"folhaA\":" + N(pronto.FolhaA));
             b.Append("}}");
         }
         return b.ToString();
@@ -505,6 +653,7 @@ class Servico
             if (Ocupado) throw new Recusa(409, "Espere terminar o que est\u00e1 em andamento.");
             if (parcial) throw new Recusa(409, "Antes, limpe no painel o que a m\u00e1quina recebeu pela metade.");
             id = Guid.NewGuid().ToString("N"); nome = n; fase = "abrindo"; erro = ""; progresso = 0; pronto = null;
+            ajustes = new Ajustes(); revisao++; arteL = arteA = 0;
             return id;
         }
     }
@@ -527,14 +676,47 @@ class Servico
                 foreach (string d in Directory.GetDirectories(temp)) if (d != pasta) try { Directory.Delete(d, true); } catch (IOException) { }
                 string a = Motor.Preparar(arq, pasta);
                 File.Delete(arq);
-                Motor.Previa(pasta, a);
-                Fase("convertendo");
-                Trabalho j = Motor.Converter(pasta, a, Path.Combine(pasta, "pronto.prn"), Progresso);
-                Log("arte pronta " + nome + " | " + N(j.LargMm) + " x " + N(j.AltMm) + " mm");
-                lock (trava) { pronto = j; fase = "pronto"; progresso = 0; }
+                double l, h; Motor.Previa(pasta, a, out l, out h);
+                int rev;
+                lock (trava) { arteL = l; arteA = h; fase = "convertendo"; progresso = 0; rev = revisao; }
+                Converter(trab, rev);
             }
             catch (Exception e) { Log(e.ToString()); Falhou(e.Message, false); }
         });
+        t.IsBackground = true; t.Start();
+    }
+
+    // Uma conversao por vez. Se a pessoa mexer de novo nos ajustes, a antiga para e a nova comeca.
+    void Converter(string trab, int rev)
+    {
+        string pasta = PastaDe(trab); Desistir velha = delegate { return revisao != rev; };
+        lock (travaConv)
+        {
+            Ajustes aj; double l, h; string a = null;
+            lock (trava) { if (velha()) return; aj = ajustes; l = arteL; h = arteA; }
+            foreach (string x in new string[] { "arte.eps", "arte.pdf" }) if (File.Exists(Path.Combine(pasta, x))) a = x;
+            try
+            {
+                Trabalho j = Motor.Converter(pasta, a, Path.Combine(pasta, "pronto.prn"), aj, l, h, delegate(long f, long t) { if (!velha()) Progresso(f, t); }, velha);
+                lock (trava) { if (velha()) return; pronto = j; arteL = j.ArteL; arteA = j.ArteA; fase = "pronto"; progresso = 0; }
+                Log("arte pronta " + nome + " | peca " + N(j.LargMm) + " x " + N(j.AltMm) + " mm | " + aj.Json());
+            }
+            catch (Cancelado) { }
+            catch (NaoCabe e) { lock (trava) { if (velha()) return; fase = "ajustar"; erro = e.Message; progresso = 0; } }
+            catch (Exception e) { if (velha()) return; Log(e.ToString()); Falhou(e.Message, false); }
+        }
+    }
+
+    public void Ajustar(string trab, Ajustes novo)
+    {
+        int rev;
+        lock (trava)
+        {
+            if (trab != id || id == "" || arteL <= 0) throw new Recusa(404, "Arte n\u00e3o encontrada.");
+            if (fase == "abrindo" || fase == "enviando" || fase == "imprimindo" || parcial) throw new Recusa(409, "Espere terminar o que est\u00e1 em andamento.");
+            ajustes = novo; rev = ++revisao; pronto = null; erro = ""; fase = "convertendo"; progresso = 0;
+        }
+        Thread t = new Thread(delegate() { Converter(trab, rev); });
         t.IsBackground = true; t.Start();
     }
 
@@ -546,12 +728,14 @@ class Servico
         return f;
     }
 
-    public void Imprimir(string trab)
+    public void Imprimir(string trab, string rev)
     {
         Trabalho j;
         lock (trava)
         {
             if (trab != id || pronto == null || (fase != "pronto" && fase != "terminou")) throw new Recusa(409, "Esta arte n\u00e3o est\u00e1 pronta para imprimir.");
+            // Pagina antiga nao manda a revisao: so vale para arte sem ajustes.
+            if (rev != revisao.ToString() && !(rev == "" && ajustes.Json() == new Ajustes().Json())) throw new Recusa(409, "Os ajustes mudaram. Confira de novo antes de imprimir.");
             j = pronto; fase = "enviando"; progresso = 0; erro = ""; Envio.Parar = false;
         }
         Thread t = new Thread(delegate()
@@ -727,7 +911,8 @@ class Servidor
                 catch (Exception) { s.Falhou("N\u00e3o consegui receber o arquivo. Tente de novo.", false); throw; }
                 Json(n, origem, "{\"id\":\"" + id + "\"}"); return;
             }
-            if (r == "POST /imprimir") s.Imprimir(Parametro(consulta, "id"));
+            if (r == "POST /imprimir") s.Imprimir(Parametro(consulta, "id"), Parametro(consulta, "revisao"));
+            else if (r == "POST /ajustes") s.Ajustar(Parametro(consulta, "id"), Ajustes.Ler(consulta));
             else if (r == "POST /parar") s.Parar();
             else if (r == "POST /continuar") s.Continuar();
             else throw new Recusa(404, "Endere\u00e7o desconhecido.");
@@ -801,10 +986,10 @@ class Bandeja : ApplicationContext
     [STAThread]
     static int Main(string[] a)
     {
-        if (a.Length == 3 && a[0] == "--gerar")     // so converte, sem maquina (usado nos testes)
+        if ((a.Length == 3 || a.Length == 4) && a[0] == "--gerar")     // so converte, sem maquina (usado nos testes)
         {
             string t = Path.Combine(Path.GetTempPath(), "mimaki_gerar_" + Process.GetCurrentProcess().Id); Directory.CreateDirectory(t);
-            try { Motor.Converter(t, Motor.Preparar(a[1], t), a[2], delegate { }); return 0; }
+            try { Motor.Converter(t, Motor.Preparar(a[1], t), a[2], Ajustes.Ler(a.Length == 4 ? a[3] : ""), 0, 0, delegate { }, delegate { return false; }); return 0; }
             catch (Exception e) { Console.WriteLine("ERRO " + e.Message); return 1; }
             finally { Directory.Delete(t, true); }
         }

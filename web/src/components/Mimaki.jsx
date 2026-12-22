@@ -1,15 +1,18 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Download, FileUp, LoaderCircle, OctagonX, Printer, RotateCcw, ShieldAlert, TriangleAlert, Upload, Usb } from 'lucide-react';
+import { Check, Download, FileUp, LoaderCircle, OctagonX, Printer, RotateCcw, ShieldAlert, TriangleAlert, Upload, Usb, X } from 'lucide-react';
 import { conectorApi } from '../api';
 import { mimaki, ocupado, SemConector, useConector } from '../mimaki';
+import { PADRAO, igual, medir } from '../mimakiMesa';
 import { falta } from '../mimakiTempo';
+import MimakiAjustes from './MimakiAjustes';
+import MimakiMesa from './MimakiMesa';
 import { useToast } from './Toast';
 
 const COR_TINTA = { Ciano: '#00a3dc', Magenta: '#dd2a83', Amarelo: '#f2cd13', Preto: '#08080a', Branco: '#ffffff', Primer: '#b9b9b4' };
 const ORDEM_TINTA = ['Ciano', 'Magenta', 'Amarelo', 'Preto', 'Branco', 'Primer'];
 const POUCA_TINTA = 15;
-const AJUSTES = ['720 × 1200 dpi', '16 passes', 'Perfil PET', 'Branco 0', 'Primer 100, só onde há arte'];
+const FIXOS = ['720 × 1200 dpi', '16 passes', 'Perfil PET', 'Branco 0', 'Primer 100, só onde há arte'];
 
 const SITUACAO = {
   pronta: { texto: 'Máquina pronta', cor: '#1baf7a' },
@@ -72,7 +75,7 @@ function Tintas({ tintas }) {
 
 // ---------------------------- Instalação do conector ----------------------------
 
-function Conector({ negado, onAuthError }) {
+function Conector({ negado, atualizar, onAuthError }) {
   const toast = useToast();
   const [info, setInfo] = useState(null);
   const [andamento, setAndamento] = useState(null); // 0..1
@@ -138,16 +141,18 @@ function Conector({ negado, onAuthError }) {
 
   const passos = [
     { titulo: 'Baixe e extraia', texto: 'Extraia o zip inteiro para uma pasta deste computador.' },
-    { titulo: 'Abra o instalar.bat', texto: 'Ele se instala sozinho e passa a abrir junto com o Windows.' },
-    { titulo: 'Volte para cá', texto: 'Se o navegador pedir para acessar este computador, clique em Permitir.' }
+    { titulo: 'Abra o instalar.bat', texto: atualizar ? 'Ele troca o conector antigo pelo novo sozinho.' : 'Ele se instala sozinho e passa a abrir junto com o Windows.' },
+    { titulo: 'Volte para cá', texto: atualizar ? 'Os ajustes aparecem aqui assim que o conector novo abrir.' : 'Se o navegador pedir para acessar este computador, clique em Permitir.' }
   ];
   return (
     <section className={`${bloco} overflow-hidden grid lg:grid-cols-[1fr_1.15fr] animate-fade-up`}>
       <div className="ink p-8 sm:p-10 flex flex-col">
         <span className="orb"><Usb size={18} strokeWidth={1.7} /></span>
-        <h2 className="mt-8 text-3xl font-medium tracking-tight leading-[1.08] text-brand-950">Ligue este computador à Mimaki</h2>
+        <h2 className="mt-8 text-3xl font-medium tracking-tight leading-[1.08] text-brand-950">{atualizar ? 'Atualize o conector deste computador' : 'Ligue este computador à Mimaki'}</h2>
         <p className="mt-4 text-sm text-slate-600 leading-relaxed max-w-sm">
-          O conector é um programa pequeno que leva a arte do Classul até a máquina pelo cabo USB. Instale uma vez em cada computador que for imprimir.
+          {atualizar
+            ? 'A versão nova traz posição, tamanho, giro, cópias e corte. Espere a máquina parar de imprimir antes de instalar.'
+            : 'O conector é um programa pequeno que leva a arte do Classul até a máquina pelo cabo USB. Instale uma vez em cada computador que for imprimir.'}
         </p>
         <p className="mt-auto pt-10 text-xs text-slate-500 leading-relaxed">
           Precisa de Windows de 64 bits com o driver USB da Mimaki, o mesmo que o RasterLink usa.
@@ -176,7 +181,7 @@ function Conector({ negado, onAuthError }) {
           {info && !guardado && (
             <>
               <p className="text-sm text-slate-600 leading-relaxed mb-4">
-                Só na primeira vez: guarde aqui o arquivo <b>{info.arquivo}</b>. Depois disso, este botão vira o download para os outros computadores.
+                Só na primeira vez: guarde aqui o arquivo <b>{info.arquivo}</b> da versão {info.versao}. Depois disso, este botão vira o download para os outros computadores.
               </p>
               <button onClick={() => campo.current.click()} disabled={andamento !== null} className={cheio}>
                 {andamento !== null ? <LoaderCircle size={16} className="animate-spin" /> : <Upload size={16} />}
@@ -193,7 +198,22 @@ function Conector({ negado, onAuthError }) {
 
 // ---------------------------------- Impressão ----------------------------------
 
+// O que muda em relação à arte original, para conferir antes de imprimir.
+function resumir(aj) {
+  if (!aj) return [];
+  const pct = (v) => `${(v * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`;
+  return [
+    (aj.x > 0 || aj.y > 0) && `Posição ${mm(aj.x)} × ${mm(aj.y)} mm`,
+    (aj.escalaX !== 1 || aj.escalaY !== 1) && `Escala ${aj.escalaX === aj.escalaY ? pct(aj.escalaX) : `${pct(aj.escalaX)} × ${pct(aj.escalaY)}`}`,
+    aj.giro > 0 && `Giro de ${aj.giro}°`,
+    aj.espelho > 0 && 'Espelhada',
+    aj.colunas * aj.linhas > 1 && `${aj.colunas * aj.linhas} cópias (${aj.colunas} × ${aj.linhas})`,
+    aj.corteCima + aj.corteBaixo + aj.corteEsq + aj.corteDir > 0 && 'Com corte'
+  ].filter(Boolean);
+}
+
 function Confirmar({ trabalho, previa, onCancelar, onImprimir }) {
+  const resumo = resumir(trabalho.ajustes);
   const cancelar = useRef(null);
   useEffect(() => {
     cancelar.current?.focus();
@@ -212,6 +232,11 @@ function Confirmar({ trabalho, previa, onCancelar, onImprimir }) {
             <p className="font-mono text-xs text-slate-500 mt-0.5">{mm(trabalho.largura)} × {mm(trabalho.altura)} mm</p>
           </div>
         </div>
+        {resumo.length > 0 && (
+          <ul className="mt-4 flex flex-wrap gap-1.5" aria-label="Ajustes desta impressão">
+            {resumo.map((t) => <li key={t} className="rounded-full bg-brand-50 px-3 py-1.5 text-xs text-slate-600">{t}</li>)}
+          </ul>
+        )}
         <ul className="mt-6 space-y-3 text-sm text-slate-600">
           {['Material na mesa e altura ajustada', 'RasterLink fechado', 'Você está ao lado da máquina'].map((t) => (
             <li key={t} className="flex items-center gap-3"><Check size={16} className="shrink-0 text-brand-950" /> {t}</li>
@@ -227,7 +252,8 @@ function Confirmar({ trabalho, previa, onCancelar, onImprimir }) {
   );
 }
 
-function Mesa({ trabalho, previa, trava, onArquivo }) {
+function Mesa({ trabalho, previa, trava, arte, aj, presa, onAjustar, onArquivo }) {
+  const [perto, setPerto] = useState(true);
   const campo = useRef(null);
   const [sobre, setSobre] = useState(false);
   const { fase } = trabalho;
@@ -241,7 +267,7 @@ function Mesa({ trabalho, previa, trava, onArquivo }) {
   };
   return (
     <section
-      className={`${bloco} relative overflow-hidden flex flex-col min-h-[26rem] lg:min-h-0`}
+      className={`${bloco} relative overflow-hidden flex flex-col min-h-[28rem] lg:sticky lg:top-0 lg:h-[calc(100dvh-13rem)]`}
       onDragOver={(e) => { e.preventDefault(); if (!trava) setSobre(true); }}
       onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget) && setSobre(false)}
       onDrop={soltar}
@@ -251,22 +277,24 @@ function Mesa({ trabalho, previa, trava, onArquivo }) {
         {abrindo && (
           <p className="flex items-center gap-3 text-sm text-slate-500" role="status"><LoaderCircle size={18} className="animate-spin" /> Abrindo a arte…</p>
         )}
-        {!abrindo && temArte && (
-          <figure className="relative max-w-full max-h-full animate-fade-up">
-            <img src={previa} alt={`Prévia de ${trabalho.nome}`} className="block max-w-full max-h-[58vh] object-contain" style={{ backgroundColor: '#fff', boxShadow: '0 24px 50px -28px rgb(10 10 11 / 0.45), 0 0 0 1px rgb(10 10 11 / 0.06)' }} />
-            {trabalho.largura && (
-              <>
-                <span className="absolute -top-7 inset-x-0 text-center font-mono text-[11px] text-slate-500">{mm(trabalho.largura)} mm</span>
-                <span className="absolute right-full top-1/2 mr-3 -translate-y-1/2 rotate-180 whitespace-nowrap font-mono text-[11px] text-slate-500 [writing-mode:vertical-rl]">{mm(trabalho.altura)} mm</span>
-              </>
-            )}
-          </figure>
+        {!abrindo && temArte && !arte && (
+          <p className="flex items-center gap-3 text-sm text-slate-500" role="status"><LoaderCircle size={18} className="animate-spin" /> Medindo a arte…</p>
+        )}
+        {!abrindo && temArte && arte && (
+          <>
+            <MimakiMesa previa={previa} nome={trabalho.nome} arte={arte} aj={aj} perto={perto} presa={presa} onMudar={onAjustar} />
+            <div className="absolute top-3 left-3 flex rounded-full border border-black/5 bg-white p-1 shadow-sm" role="group" aria-label="Zoom">
+              {[[true, 'Perto'], [false, 'Mesa inteira']].map(([v, t]) => (
+                <button key={t} type="button" aria-pressed={perto === v} onClick={() => setPerto(v)} className={`rounded-full px-3 h-8 text-xs font-bold transition-colors ${perto === v ? 'bg-brand-600 text-white' : 'text-slate-500 hover:text-brand-950'}`}>{t}</button>
+              ))}
+            </div>
+          </>
         )}
         {!abrindo && !temArte && (
           <div className="text-center max-w-xs">
             <span className="orb mx-auto mb-5"><FileUp size={18} strokeWidth={1.7} /></span>
             <p className="text-xl font-medium tracking-tight text-brand-950">Solte a arte aqui</p>
-            <p className="mt-2 mb-6 text-sm text-slate-500">EPS ou PDF, no tamanho real, até 300 × 420 mm.</p>
+            <p className="mt-2 mb-6 text-sm text-slate-500">EPS ou PDF, A mesa tem 300 × 420 mm.</p>
             <button onClick={() => campo.current.click()} disabled={trava} className={cheio}>Escolher arquivo</button>
           </div>
         )}
@@ -279,6 +307,7 @@ function Mesa({ trabalho, previa, trava, onArquivo }) {
       {temArte && (
         <div className="flex items-center gap-4 border-t border-black/5 px-5 py-3.5">
           <p className="min-w-0 flex-1 text-sm font-bold text-brand-950 truncate" title={trabalho.nome}>{trabalho.nome}</p>
+          {!presa && <p className="hidden xl:block text-xs text-slate-500">Arraste a arte para mudar a posição</p>}
           <button onClick={() => campo.current.click()} disabled={trava} className={vazado}>Trocar arte</button>
         </div>
       )}
@@ -293,12 +322,13 @@ function recado({ fase, erro }, maquina, temArte) {
   if (fase === 'imprimindo') return ['Imprimindo', 'A arte já está na máquina. Para parar, use o painel dela.'];
   if (fase === 'convertendo') return ['Preparando as tintas', 'Convertendo a arte para a Mimaki.'];
   if (fase === 'abrindo') return ['Abrindo a arte', 'Só um instante.'];
+  if (fase === 'ajustar') return ['Não cabe assim', erro];
   if (fase === 'erro') return [temArte ? 'Não terminou' : 'Não deu certo', erro];
   if (s === 'ausente') return ['Sem a máquina', `${maquina.erro}. Confira se ela está ligada e com o cabo USB neste computador.`];
   if (s === 'pausa') return ['Máquina em pausa', 'Veja o painel e aperte REMOTE.'];
   if (s === 'imprimindo') return ['Máquina ocupada', 'Ela está imprimindo outro trabalho.'];
   if (fase === 'terminou') return ['Terminou', 'Pode tirar a peça da mesa.'];
-  if (fase === 'pronto') return ['Tudo pronto', 'Confira a imagem e o tamanho antes de imprimir.'];
+  if (fase === 'pronto') return ['Tudo pronto', 'Confira a posição e o tamanho antes de imprimir.'];
   return ['Pronta para começar', 'Escolha a arte que vai para a mesa.'];
 }
 
@@ -355,7 +385,7 @@ function Painel({ estado, restante, onImprimir, onParar, onContinuar }) {
         {fase === 'erro' && (
           <button onClick={onContinuar} className={`${cheio} w-full`}><RotateCcw size={16} /> {parcial ? 'Já limpei a máquina' : 'Entendi'}</button>
         )}
-        {['vazio', 'pronto', 'terminou'].includes(fase) && (
+        {['vazio', 'pronto', 'terminou', 'ajustar'].includes(fase) && (
           <button onClick={onImprimir} disabled={!temArte || maquina.situacao !== 'pronta'} className={`${cheio} w-full min-h-14 text-base`}>
             <Printer size={18} /> {fase === 'terminou' ? 'Imprimir de novo' : 'Imprimir'}
           </button>
@@ -375,6 +405,15 @@ export default function Mimaki({ onAuthError }) {
   const id = trabalho?.id;
   const fase = trabalho?.fase;
   const temPrevia = Boolean(id) && previa?.id === id;
+
+  // Conector 1.0 não sabe ajustar: continua imprimindo, e a tela oferece a atualização.
+  const antigo = ligacao === 'ligado' && !trabalho.ajustes;
+  const [verAtualizar, setVerAtualizar] = useState(false);
+  // Rascunho: o que a pessoa acabou de mexer e o conector ainda não recebeu.
+  const [rascunho, setRascunho] = useState(null); // { id, aj }
+  const mexido = rascunho?.id === id ? rascunho : null;
+  const aj = mexido?.aj || trabalho?.ajustes || PADRAO;
+  const arte = trabalho?.arteL ? { l: trabalho.arteL, a: trabalho.arteA } : antigo && trabalho.largura ? { l: trabalho.largura, a: trabalho.altura } : null;
 
   // A prévia fica pronta antes da conversão; também volta sozinha se a página for recarregada.
   useEffect(() => {
@@ -396,6 +435,17 @@ export default function Mimaki({ onAuthError }) {
     await atualizar();
   }, [atualizar, toast]);
 
+  // Espera a pessoa parar de mexer e manda para o conector refazer a conversão.
+  useEffect(() => {
+    if (!mexido) return undefined;
+    const t = setTimeout(async () => {
+      await fazer(() => mimaki.ajustar(mexido.id, mexido.aj));
+      setRascunho((r) => (r === mexido ? null : r));
+    }, 450);
+    return () => clearTimeout(t);
+  }, [mexido, fazer]);
+  const ajustar = (novo) => { if (!igual(novo, aj)) setRascunho({ id, aj: novo }); };
+
   const abrirArte = async (file) => {
     if (!/\.(eps|pdf)$/i.test(file.name)) return toast('Use um arquivo EPS ou PDF.', 'error');
     setMandando(true);
@@ -403,6 +453,10 @@ export default function Mimaki({ onAuthError }) {
     setMandando(false);
   };
   const fechar = useCallback(() => setConfirmando(false), []);
+  const presa = antigo || mandando || trabalho?.parcial || !['convertendo', 'pronto', 'terminou', 'ajustar', 'erro'].includes(fase);
+  // Com ajuste a caminho, o que está pronto no conector já não é o que aparece na tela.
+  const vista = mandando ? { ...trabalho, fase: 'abrindo' } : mexido ? { ...trabalho, fase: 'convertendo', progresso: 0, largura: undefined } : trabalho;
+  const m = arte && medir(arte, aj);
   const luz = ligacao === 'ligado' ? SITUACAO[estado.maquina.situacao] : LIGACAO[ligacao];
 
   return (
@@ -420,34 +474,59 @@ export default function Mimaki({ onAuthError }) {
         <p className="text-sm text-slate-500">Se o navegador pedir para acessar este computador, clique em Permitir.</p>
       )}
 
+      {antigo && (
+        verAtualizar ? (
+          <div className="mb-4">
+            <Conector atualizar onAuthError={onAuthError} />
+            <button onClick={() => setVerAtualizar(false)} className={`${vazado} mt-3`}><X size={16} /> Agora não</button>
+          </div>
+        ) : (
+          <div className={`${bloco} mb-4 px-5 py-4 flex flex-wrap items-center justify-between gap-3`}>
+            <p className="text-sm text-slate-600 min-w-0">
+              <b className="text-brand-950">Tem conector novo.</b> Ele libera posição, tamanho, giro, cópias e corte.
+            </p>
+            <button onClick={() => setVerAtualizar(true)} disabled={ocupado(fase)} className={cheio}>Atualizar</button>
+          </div>
+        )
+      )}
       {ligacao === 'ligado' && (
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_22rem] flex-1 min-h-0">
-          <Mesa trabalho={mandando ? { ...trabalho, fase: 'abrindo' } : trabalho} previa={temPrevia ? previa.url : null} trava={mandando || ocupado(fase) || trabalho.parcial} onArquivo={abrirArte} />
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_22rem] items-start">
+          <Mesa
+            trabalho={vista}
+            previa={temPrevia ? previa.url : null}
+            trava={mandando || ocupado(vista.fase) || trabalho.parcial}
+            arte={arte}
+            aj={aj}
+            presa={presa}
+            onAjustar={ajustar}
+            onArquivo={abrirArte}
+          />
           <div className="flex flex-col gap-4">
             <Painel
-              estado={mandando ? { ...estado, trabalho: { ...trabalho, fase: 'abrindo' } } : estado}
+              estado={{ ...estado, trabalho: vista }}
               restante={restante}
               onImprimir={() => setConfirmando(true)}
               onParar={() => fazer(mimaki.parar)}
               onContinuar={() => fazer(mimaki.continuar)}
             />
+            {m && !antigo && <MimakiAjustes key={id} arte={arte} aj={aj} disabled={presa} onMudar={ajustar} />}
             <Tintas tintas={estado.maquina.tintas} />
-            <section className={`${bloco} p-5`} aria-label="Ajustes fixos">
-              <h3 className="text-sm font-extrabold text-brand-950 mb-3">Ajustes de sempre</h3>
+            <section className={`${bloco} p-5`} aria-label="Qualidade">
+              <h3 className="text-sm font-extrabold text-brand-950 mb-3">Qualidade</h3>
               <ul className="flex flex-wrap gap-1.5">
-                {AJUSTES.map((a) => <li key={a} className="rounded-full bg-brand-50 px-3 py-1.5 text-xs text-slate-600">{a}</li>)}
+                {FIXOS.map((a) => <li key={a} className="rounded-full bg-brand-50 px-3 py-1.5 text-xs text-slate-600">{a}</li>)}
               </ul>
             </section>
           </div>
         </div>
       )}
 
-      {confirmando && trabalho?.largura && (
+      {confirmando && vista?.largura && (
         <Confirmar
           trabalho={trabalho}
           previa={temPrevia ? previa.url : null}
           onCancelar={fechar}
-          onImprimir={() => { fechar(); fazer(() => mimaki.imprimir(id)); }}
+          onImprimir={() => { fechar(); fazer(() => mimaki.imprimir(id, trabalho.revisao)); }}
         />
       )}
     </div>
