@@ -43,6 +43,7 @@ WhatsApp Web ──(extensão Chrome)──▶ Sistema (Vercel: React + API serv
 | `web/` | Frontend React 19 + Vite + Tailwind v4. Abas em `web/src/components/*.jsx`, chamadas à API em `web/src/api.js`. |
 | `extension/` | Extensão Chrome MV3 para o WhatsApp Web (React sob demanda). Versão em `extension/public/manifest.json`. |
 | `server/` | Versão antiga para VPS/Docker. **Não é o que roda em produção.** |
+| `conector-mimaki/` | Conector da impressora UV Mimaki UJF-3042FX (C#, compilado no próprio Windows pelo `instalar.bat`). Roda no computador ligado à máquina pelo USB e atende a aba Mimaki em `http://127.0.0.1:47042`. Só aceita pedidos vindos do endereço de produção. |
 | `tools/` | Utilitários locais (Corel, fichas de arte, NF-e). |
 | `smoke-test-*.mjs` | Testes de ponta a ponta com pg-mem. |
 | `HERMES.md` | Contrato da API do bot Hermes. |
@@ -63,6 +64,10 @@ Deploy: `vercel.json` → build `cd web && npm install && npm run build`, saída
 - Conteúdo da extensão (mensagens rápidas, fotos, catálogo) vem da API
   (`GET /api/extension/config`). Mudar **dado** não exige nova versão; mudar **código** da
   extensão exige subir a versão no `manifest.json`, e o Lucas recarrega manualmente.
+- Mimaki: a arte vai do navegador direto para o conector (`web/src/mimaki.js`), sem passar pelo servidor. O zip do
+  conector tem perfis de cor de terceiros e **não vai para o git**: fica na tabela `mimaki_conector`. Mudou o conector?
+  Suba `VERSAO` em `Conector.cs`, rode `tools/mimaki/empacotar.mjs` e guarde o zip novo pela própria aba.
+  Imprime **de verdade**: nunca teste contra a máquina sem o Lucas por perto.
 - Cores da marca: verde `#62bb46`, vermelho `#ee3b33`, amarelo `#ffd600`. Fonte Plus Jakarta Sans.
 
 ## Acesso do Muse ao sistema em produção (API)

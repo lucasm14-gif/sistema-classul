@@ -420,3 +420,19 @@ export const emailsApi = {
     return res.blob();
   }
 };
+
+// ---- Pacote do Conector Mimaki (o que fala com a impressora está em mimaki.js) ----
+const conectorParte = async (n, options = {}) => {
+  const res = await fetch(`/api/mimaki/conector/${n}`, {
+    ...options,
+    headers: { Authorization: `Bearer ${getToken()}`, ...(options.headers || {}) }
+  });
+  if (res.status === 401) throw new AuthError('Sessão inválida');
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `Erro ${res.status}`);
+  return res;
+};
+export const conectorApi = {
+  info: () => request('/api/mimaki/conector'),
+  baixar: (n) => conectorParte(n).then((r) => r.blob()),
+  guardar: (n, pedaco) => conectorParte(n, { method: 'PUT', body: pedaco, headers: { 'Content-Type': 'application/octet-stream' } })
+};

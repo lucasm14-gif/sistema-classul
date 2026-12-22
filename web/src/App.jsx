@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
-import { FileText, Layers, KanbanSquare, Settings as SettingsIcon, LogOut, Archive, Users, ChartColumn, MousePointerClick, MessagesSquare, Wallet, Sun, Moon, Puzzle, Inbox as InboxIcon, ReceiptText, Clock3, Mail, Sparkles, Search, Menu, X } from 'lucide-react';
+import { FileText, Layers, KanbanSquare, Settings as SettingsIcon, LogOut, Archive, Users, ChartColumn, MousePointerClick, MessagesSquare, Wallet, Sun, Moon, Puzzle, Inbox as InboxIcon, ReceiptText, Clock3, Mail, Sparkles, Search, Menu, X, Printer } from 'lucide-react';
 import Board from './components/Board';
 import Login from './components/Login';
 import { IdealMark } from './ideal/mark';
@@ -16,6 +16,7 @@ const GRUPOS = [
     nome: 'Produção',
     itens: [
       { id: 'board', label: 'Pedidos', icon: KanbanSquare },
+      { id: 'mimaki', label: 'Mimaki', icon: Printer },
       { id: 'clients', label: 'Clientes', icon: Users },
       { id: 'archived', label: 'Arquivados', icon: Archive }
     ]
@@ -62,6 +63,7 @@ const abaDoEndereco = () => {
 const LOADERS = {
   agentes: () => import('./components/Agentes'),
   testes: () => import('./components/TestarAtendente'),
+  mimaki: () => import('./components/Mimaki'),
   clients: () => import('./components/Clients'),
   dashboard: () => import('./components/Faturamento'),
   quotes: () => import('./components/Quotes'),

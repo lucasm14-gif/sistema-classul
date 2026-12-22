@@ -51,6 +51,7 @@ import { PLATE_TOKEN, PlateError, savePlate, getPlateByToken, getPlateById, list
 import { CASE_COLORS, PLATE_SIZES, PRODUCT_TYPES } from '../lib/default-content.js';
 import { registerNfeRoutes, requireNfe } from '../lib/nfe/routes.js';
 import { registerEmailRoutes, registerEmailPublicRoutes, EmailError } from '../lib/emails.js';
+import { registerMimakiRoutes } from '../lib/mimaki.js';
 import * as agentes from '../lib/agentes.js';
 import * as login from '../lib/login.js';
 import { ensureNfeSchema, listarProdutos } from '../lib/nfe/service.js';
@@ -2098,6 +2099,9 @@ app.get('/api/settings', h(async (req, res) => {
 }));
 
 app.put('/api/settings', h(async (req, res) => res.json(await setSettings(req.body || {}))));
+
+// ---------- Mimaki (impressora UV) ----------
+registerMimakiRoutes(app, h);
 
 // ---------- Evolution API (utilitários) ----------
 

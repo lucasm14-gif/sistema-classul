@@ -822,3 +822,13 @@ input.busca-geral:focus-visible {
   flex: 1;
   min-height: 3.25rem;
 }
+
+/* ------------------------------ Mimaki -------------------------------------- */
+
+/* Mesa da impressora: malha de pontos atrás da arte. */
+.mesa-mimaki {
+  background-color: var(--color-slate-50);
+  background-image: radial-gradient(var(--color-slate-300) 1px, transparent 1px);
+  background-size: 18px 18px;
+  background-position: center;
+}
