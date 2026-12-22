@@ -35,17 +35,21 @@ function dataCurta(v) {
 }
 
 // ---------- Corpo da mensagem ----------
-// E-mail é conteúdo de estranhos: abre num quadro isolado, sem scripts, sem formulários e
-// sem imagens da internet (elas avisam ao remetente que a mensagem foi aberta).
-function Corpo({ msg }) {
-  const [imagens, setImagens] = useState(false);
+// E-mail é conteúdo de estranhos: abre num quadro isolado, sem scripts e sem formulários.
+// No Spam, as imagens da internet só abrem com um clique: elas avisam ao remetente que o
+// endereço existe. Fora dele abrem sozinhas, menos os pontinhos de 1 pixel de rastreio.
+const semRastreio = (html) =>
+  html.replace(/<img\b[^>]*>/gi, (t) => (/\bwidth\s*=\s*["']?[01](?:px)?["'\s/>]/i.test(t) && /\bheight\s*=\s*["']?[01](?:px)?["'\s/>]/i.test(t) ? '' : t));
+
+function Corpo({ msg, spam }) {
+  const [imagens, setImagens] = useState(!spam);
   const [altura, setAltura] = useState(200);
   const ref = useRef(null);
   const temExternas = /(?:src|background)\s*=\s*["']?\s*(?:https?:)?\/\/|url\(\s*["']?(?:https?:)?\/\//i.test(msg.html);
 
   const doc = useMemo(() => {
     const csp = `default-src 'none'; style-src 'unsafe-inline'; img-src data:${imagens ? ' https: http:' : ''}`;
-    return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="referrer" content="no-referrer"><base target="_blank"><style>html{overflow-x:auto;overflow-y:hidden}body{margin:0;padding:4px 2px 12px;font:14px/1.55 -apple-system,'Segoe UI',Arial,sans-serif;color:#1b1b1b;background:#fff;overflow-wrap:anywhere}img{max-width:100%;height:auto}blockquote{margin:0 0 0 8px;padding-left:12px;border-left:2px solid #ddd}</style></head><body>${msg.html}</body></html>`;
+    return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="referrer" content="no-referrer"><base target="_blank"><style>html{overflow-x:auto;overflow-y:hidden}body{margin:0;padding:4px 2px 12px;font:14px/1.55 -apple-system,'Segoe UI',Arial,sans-serif;color:#1b1b1b;background:#fff;overflow-wrap:anywhere}img{max-width:100%;height:auto}blockquote{margin:0 0 0 8px;padding-left:12px;border-left:2px solid #ddd}</style></head><body>${semRastreio(msg.html)}</body></html>`;
   }, [msg.html, imagens]);
 
   useEffect(() => {
@@ -717,7 +721,7 @@ export default function Emails({ onAuthError }) {
                     ))}
                   </div>
                 )}
-                <Corpo msg={msg} />
+                <Corpo msg={msg} spam={papel === 'spam'} />
                 <div className="mt-6 flex flex-wrap gap-2">
                   <button onClick={() => responder('um')} className={primario}><Reply size={15} /> Responder</button>
                   <button onClick={() => responder('encaminhar')} className="inline-flex items-center gap-2 rounded-full bg-black/[0.03] px-5 py-2.5 text-sm font-bold text-brand-950 hover:bg-black/5 transition-colors"><Forward size={15} /> Encaminhar</button>

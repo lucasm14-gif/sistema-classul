@@ -34,6 +34,10 @@ const rica = m([
 ]);
 // texto puro em 8 bits, como muitos programas mandam: os bytes são UTF-8 (ou iso-8859-1) de verdade
 const cru = (charset, codif) => ({ raw: Buffer.from(['From: a@exemplo.com', 'To: vendas@classul.com.br', `Subject: Cru ${charset}`, 'MIME-Version: 1.0', `Content-Type: text/plain; charset=${charset}`, 'Content-Transfer-Encoding: 8bit', '', 'Olá, a produção está aprovada'].join('\r\n'), codif).toString('latin1') });
+// imagem do corpo marcada como arquivo genérico, fora de multipart/related e citada com %40
+const generica = m(['From: a@exemplo.com', 'To: vendas@classul.com.br', 'Subject: Generica', 'MIME-Version: 1.0', 'Content-Type: multipart/mixed; boundary=G', '',
+  '--G', 'Content-Type: text/html; charset=utf-8', '', '<img src="cid:foto%40x"><img src="cid:sumiu">', '--G', 'Content-Type: application/octet-stream; name=foto.png', 'Content-ID: <foto@x>', 'Content-Transfer-Encoding: base64', '', PNG,
+  '--G', 'Content-Type: application/octet-stream; name=planilha.xls', 'Content-ID: <outro@x>', 'Content-Transfer-Encoding: base64', '', Buffer.from('dados').toString('base64'), '--G--', '']);
 const caixa = [cru('utf-8', 'utf8'), cru('iso-8859-1', 'latin1')].concat(Array.from({ length: 43 }, (_, i) => simples(i + 3)), rica);
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'classul-emails-'));
@@ -80,6 +84,9 @@ confere('com PIN não muda a caixa sem a senha geral', (await api('PUT', `/conta
 await api('PUT', `/contas/${id}`, { nome: 'Classul Vendas', assinatura: 'Equipe Classul' });
 confere('guarda nome e assinatura', (await api('GET', '/contas')).d.contas[1].assinatura === 'Equipe Classul');
 await api('PUT', '/contas/contato', { nome: 'Classul', oculta: true });
+fs.writeFileSync(path.join(base, 'vendas', '.spam', 'cur', '1780000000.Mg.x:2,S'), generica.raw);
+const gen = (await api('GET', `/${id}/mensagens/1780000000.Mg.x?pasta=spam`)).d;
+confere('imagem marcada como arquivo genérico aparece no corpo', gen.html?.includes(`data:image/png;base64,${PNG}`) && gen.anexos.map((x) => x.nome).join() === 'planilha.xls', gen);
 confere('caixa escondida não abre', (await api('GET', '/contato/mensagens?pasta=INBOX')).s === 404);
 confere('caixa inventada ou caminho não abre', (await api('GET', '/..%2F..%2Fetc/mensagens?pasta=INBOX')).s === 404 && (await api('GET', `/${id}/mensagens?pasta=${encodeURIComponent('../contato')}`)).s === 404);
 

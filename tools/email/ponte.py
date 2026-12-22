@@ -21,6 +21,7 @@ import time
 from email import message_from_bytes, policy
 from email.parser import BytesHeaderParser
 from email.utils import getaddresses, parsedate_to_datetime
+from urllib.parse import quote
 
 DOMINIO = 'classul.com.br'
 BASE = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser('~/mail/' + DOMINIO)
@@ -235,6 +236,21 @@ def dados_da(parte):
     return parte.get_payload(decode=True) or b''
 
 
+def tipo_imagem(dados):
+    """Olha os primeiros bytes: muito programa manda imagem marcada como arquivo genérico."""
+    if dados.startswith(b'\x89PNG'):
+        return 'image/png'
+    if dados.startswith(b'\xff\xd8\xff'):
+        return 'image/jpeg'
+    if dados.startswith(b'GIF8'):
+        return 'image/gif'
+    if dados[:4] == b'RIFF' and dados[8:12] == b'WEBP':
+        return 'image/webp'
+    if dados.startswith(b'BM'):
+        return 'image/bmp'
+    return ''
+
+
 def abrir(it):
     with open(it[2], 'rb') as f:
         return message_from_bytes(f.read(), policy=policy.default)
@@ -245,13 +261,13 @@ def separar(msg):
     html, texto, embutidas, anexos = [], [], [], []
     n = [0]
 
-    def anda(p, relacionada):
+    def anda(p):
         n[0] += 1
         meu = n[0]
         tipo = p.get_content_type()
         if p.is_multipart() and tipo != 'message/rfc822':
             for f in p.iter_parts() if tipo.startswith('multipart/') else p.get_payload():
-                anda(f, relacionada or tipo == 'multipart/related')
+                anda(f)
             return
         try:
             nome = limpo(p.get_filename())
@@ -266,12 +282,12 @@ def separar(msg):
             html.append(p)
         elif tipo == 'text/plain' and not solto:
             texto.append(p)
-        elif cid and relacionada and tipo.startswith('image/'):
+        elif cid and (tipo.startswith('image/') or tipo == 'application/octet-stream'):
             embutidas.append((meu, p, nome or 'imagem', cid))
         else:
             anexos.append((meu, p, nome or ('mensagem.eml' if tipo == 'message/rfc822' else 'anexo')))
 
-    anda(msg, False)
+    anda(msg)
     return html, texto, embutidas, anexos
 
 
@@ -284,12 +300,14 @@ def ler(caixa, pasta, uid, com_dados=False, marcar_lida=True):
     texto = limpo('\n'.join(decodificar(p) for p in t))
     gasto = 0
     for num, p, nome, cid in embutidas:
-        alvo = 'cid:' + cid
         dados = dados_da(p)
-        cabe = re.match(r'image/(png|jpe?g|gif|webp|bmp)$', p.get_content_type()) and gasto + len(dados) <= LIMITE_IMAGENS
-        if alvo in html and cabe:
+        tipo = tipo_imagem(dados)
+        # o corpo pode citar o código da imagem escrito de outro jeito (%40 no lugar de @)
+        alvo = re.compile('cid:(?:%s)' % '|'.join(re.escape(x) for x in {cid, quote(cid), quote(cid, safe='')}), re.I)
+        if tipo and gasto + len(dados) <= LIMITE_IMAGENS and alvo.search(html):
             gasto += len(dados)
-            html = html.replace(alvo, 'data:%s;base64,%s' % (p.get_content_type(), base64.b64encode(dados).decode()))
+            uri = 'data:%s;base64,%s' % (tipo, base64.b64encode(dados).decode())
+            html = alvo.sub(lambda _: uri, html)
         else:
             anexos.append((num, p, nome))
     lista, soma = [], 0
