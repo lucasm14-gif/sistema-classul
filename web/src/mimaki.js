@@ -1,6 +1,7 @@
 // Conversa com o Conector Mimaki, que roda no próprio computador ligado à máquina pelo USB.
 // A arte vai do navegador direto para ele: não passa pela internet nem pelo servidor.
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { preverFim } from './mimakiTempo';
 
 const BASE = 'http://127.0.0.1:47042';
 
@@ -44,19 +45,22 @@ async function acessoNegado() {
 const OCUPADO = ['abrindo', 'convertendo', 'enviando', 'imprimindo'];
 export const ocupado = (fase) => OCUPADO.includes(fase);
 
-// { ligacao: 'procurando' | 'ligado' | 'desligado' | 'negado', estado, atualizar }
+// { ligacao: 'procurando' | 'ligado' | 'desligado' | 'negado', estado, restante (s ou null), atualizar }
 export function useConector() {
-  const [dados, setDados] = useState({ ligacao: 'procurando', estado: null });
+  const [dados, setDados] = useState({ ligacao: 'procurando', estado: null, restante: null });
   const vivo = useRef(true);
+  const marca = useRef(null);
 
   const atualizar = useCallback(async () => {
     try {
       const estado = await mimaki.estado();
-      if (vivo.current) setDados({ ligacao: 'ligado', estado });
+      const prev = preverFim(marca.current, estado, Date.now());
+      marca.current = prev.marca;
+      if (vivo.current) setDados({ ligacao: 'ligado', estado, restante: prev.restante });
       return estado;
     } catch {
       const ligacao = (await acessoNegado()) ? 'negado' : 'desligado';
-      if (vivo.current) setDados({ ligacao, estado: null });
+      if (vivo.current) setDados({ ligacao, estado: null, restante: null });
       return null;
     }
   }, []);

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Check, Download, FileUp, LoaderCircle, OctagonX, Printer, RotateCcw, ShieldAlert, TriangleAlert, Upload, Usb } from 'lucide-react';
 import { conectorApi } from '../api';
 import { mimaki, ocupado, SemConector, useConector } from '../mimaki';
+import { falta } from '../mimakiTempo';
 import { useToast } from './Toast';
 
 const COR_TINTA = { Ciano: '#00a3dc', Magenta: '#dd2a83', Amarelo: '#f2cd13', Preto: '#08080a', Branco: '#ffffff', Primer: '#b9b9b4' };
@@ -301,7 +302,7 @@ function recado({ fase, erro }, maquina, temArte) {
   return ['Pronta para começar', 'Escolha a arte que vai para a mesa.'];
 }
 
-function Painel({ estado, onImprimir, onParar, onContinuar }) {
+function Painel({ estado, restante, onImprimir, onParar, onContinuar }) {
   const { trabalho, maquina } = estado;
   const { fase, parcial, progresso } = trabalho;
   const temArte = Boolean(trabalho.largura);
@@ -336,6 +337,20 @@ function Painel({ estado, onImprimir, onParar, onContinuar }) {
             </div>
           </div>
         )}
+        {fase === 'imprimindo' && (
+          <p className="flex flex-wrap justify-between gap-x-4 gap-y-1 text-sm text-slate-600 tabular-nums">
+            {maquina.situacao === 'pausa' ? (
+              <span className="text-brand-950">Em pausa. Veja o painel da máquina.</span>
+            ) : restante === null ? (
+              <span>Calculando o tempo…</span>
+            ) : (
+              <>
+                <span className="text-brand-950">{falta(restante)}</span>
+                <span>Termina às {new Date(Date.now() + restante * 1000).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span>
+              </>
+            )}
+          </p>
+        )}
         {fase === 'enviando' && <button onClick={onParar} className={`${vazado} w-full`}><OctagonX size={16} /> Parar o envio</button>}
         {fase === 'erro' && (
           <button onClick={onContinuar} className={`${cheio} w-full`}><RotateCcw size={16} /> {parcial ? 'Já limpei a máquina' : 'Entendi'}</button>
@@ -352,7 +367,7 @@ function Painel({ estado, onImprimir, onParar, onContinuar }) {
 
 export default function Mimaki({ onAuthError }) {
   const toast = useToast();
-  const { ligacao, estado, atualizar } = useConector();
+  const { ligacao, estado, restante, atualizar } = useConector();
   const [previa, setPrevia] = useState(null); // { id, url }
   const [mandando, setMandando] = useState(false);
   const [confirmando, setConfirmando] = useState(false);
@@ -411,6 +426,7 @@ export default function Mimaki({ onAuthError }) {
           <div className="flex flex-col gap-4">
             <Painel
               estado={mandando ? { ...estado, trabalho: { ...trabalho, fase: 'abrindo' } } : estado}
+              restante={restante}
               onImprimir={() => setConfirmando(true)}
               onParar={() => fazer(mimaki.parar)}
               onContinuar={() => fazer(mimaki.continuar)}
