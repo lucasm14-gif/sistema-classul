@@ -69,10 +69,12 @@ export function useConector() {
   useEffect(() => {
     vivo.current = true;
     let t;
+    let trabalhando = false;
     // Uma pergunta por vez: a próxima só sai depois da resposta (ou da permissão do navegador).
     const ciclo = async () => {
-      const estado = document.hidden ? null : await atualizar();
-      if (vivo.current) t = setTimeout(ciclo, ocupado(estado?.trabalho.fase) ? 600 : 2000);
+      // Escondida, a aba descansa; mas durante uma impressão continua olhando, para anotar quando terminou.
+      if (!document.hidden || trabalhando) trabalhando = ocupado((await atualizar())?.trabalho.fase);
+      if (vivo.current) t = setTimeout(ciclo, trabalhando ? 600 : 2000);
     };
     ciclo();
     return () => {

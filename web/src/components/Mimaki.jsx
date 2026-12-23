@@ -5,7 +5,9 @@ import { conectorApi } from '../api';
 import { mimaki, ocupado, SemConector, useConector } from '../mimaki';
 import { PADRAO, igual, medir } from '../mimakiMesa';
 import { falta } from '../mimakiTempo';
+import { fazerMiniatura, useHistorico } from '../mimakiHistorico';
 import MimakiAjustes from './MimakiAjustes';
+import MimakiImpressoes, { Terminou } from './MimakiImpressoes';
 import MimakiMesa from './MimakiMesa';
 import { useToast } from './Toast';
 
@@ -407,6 +409,8 @@ export default function Mimaki({ onAuthError }) {
   const id = trabalho?.id;
   const fase = trabalho?.fase;
   const temPrevia = Boolean(id) && previa?.id === id;
+  const historico = useHistorico(estado, onAuthError);
+  const [tela, setTela] = useState('imprimir'); // ou 'impressoes'
 
   // Conector 1.0 não sabe ajustar: continua imprimindo, e a tela oferece a atualização.
   const antigo = ligacao === 'ligado' && !trabalho.ajustes;
@@ -456,6 +460,24 @@ export default function Mimaki({ onAuthError }) {
     setMandando(false);
   };
   const fechar = useCallback(() => setConfirmando(false), []);
+  const imprimir = async () => {
+    fechar();
+    // A miniatura é só para o histórico: se falhar, imprime do mesmo jeito.
+    const miniatura = await fazerMiniatura(temPrevia ? previa.url : '', arte, aj).catch(() => '');
+    await fazer(async () => {
+      await mimaki.imprimir(id, trabalho.revisao);
+      historico.anotar({
+        trabalho: id,
+        inicio: new Date().toISOString(),
+        nome: trabalho.nome,
+        largura: trabalho.largura,
+        altura: trabalho.altura,
+        copias: aj.colunas * aj.linhas,
+        ajustes: aj,
+        miniatura
+      });
+    });
+  };
   const presa = antigo || mandando || trabalho?.parcial || !['convertendo', 'pronto', 'terminou', 'ajustar', 'erro'].includes(fase);
   // Com ajuste a caminho, o que está pronto no conector já não é o que aparece na tela.
   const vista = mandando ? { ...trabalho, fase: 'abrindo' } : mexido ? { ...trabalho, fase: 'convertendo', progresso: 0, largura: undefined } : trabalho;
@@ -469,8 +491,23 @@ export default function Mimaki({ onAuthError }) {
           <h1 className="text-xl font-extrabold text-brand-950 flex items-center gap-2"><Printer size={20} /> Mimaki</h1>
           <p className="text-sm font-semibold text-slate-500">Da arte do Corel direto para a impressora UV.</p>
         </div>
-        <Luz {...luz} />
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="mimaki-abas" role="group" aria-label="Tela da Mimaki" data-tela={tela}>
+            {[['imprimir', 'Nova impressão'], ['impressoes', 'Histórico']].map(([k, t]) => (
+              <button key={k} type="button" aria-pressed={tela === k} onClick={() => setTela(k)}>
+                {t}
+                {k === 'impressoes' && historico.atual && <span className="w-1.5 h-1.5 rounded-full animate-pulse" style={{ backgroundColor: '#2a78d6' }} />}
+              </button>
+            ))}
+          </div>
+          <Luz {...luz} />
+        </div>
       </div>
+
+      {tela === 'impressoes' ? (
+        <MimakiImpressoes historico={historico} trabalho={trabalho} restante={restante} onImprimir={() => setTela('imprimir')} onAuthError={onAuthError} />
+      ) : (
+      <>
 
       {(ligacao === 'desligado' || ligacao === 'negado') && <Conector negado={ligacao === 'negado'} onAuthError={onAuthError} />}
       {ligacao === 'procurando' && (
@@ -534,12 +571,17 @@ export default function Mimaki({ onAuthError }) {
           <button onClick={() => setVerOutro(true)} className={`${vazado} mt-6 self-start`}><Usb size={16} /> Usar em outro computador</button>
         )
       )}
+      </>
+      )}
+      {historico.terminada && (
+        <Terminou impressao={historico.terminada} onFechar={historico.fecharTerminada} onVer={() => { historico.fecharTerminada(); setTela('impressoes'); }} />
+      )}
       {confirmando && vista?.largura && (
         <Confirmar
           trabalho={trabalho}
           previa={temPrevia ? previa.url : null}
           onCancelar={fechar}
-          onImprimir={() => { fechar(); fazer(() => mimaki.imprimir(id, trabalho.revisao)); }}
+          onImprimir={imprimir}
         />
       )}
     </div>

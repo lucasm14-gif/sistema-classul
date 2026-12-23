@@ -436,3 +436,7 @@ export const conectorApi = {
   baixar: (n) => conectorParte(n).then((r) => r.blob()),
   guardar: (n, pedaco) => conectorParte(n, { method: 'PUT', body: pedaco, headers: { 'Content-Type': 'application/octet-stream' } })
 };
+export const impressoesApi = {
+  listar: ({ antes = '', busca = '' } = {}) => request(`/api/mimaki/impressoes?${qs({ antes, busca })}`),
+  salvar: ({ id, ...dados }) => request(`/api/mimaki/impressoes/${id}`, { method: 'PUT', body: json(dados) })
+};

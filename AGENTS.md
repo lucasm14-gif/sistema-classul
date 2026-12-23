@@ -70,6 +70,8 @@ Deploy: `vercel.json` → build `cd web && npm install && npm run build`, saída
   Posição, escala, giro, cópias e corte são feitos no conector (`Ajustes`/`Peca`); a tela só desenha. O zero é o canto
   direito de baixo da mesa. As contas da tela ficam em `web/src/mimakiMesa.js` e têm de seguir a mesma ordem do
   conector: corta, espelha, gira. A tela precisa continuar funcionando com conector antigo (sem `trabalho.ajustes`).
+  Cada impressão vai para a tabela `mimaki_impressoes` (só dados e miniatura, nunca a arte). Quem anota é a tela que mandou
+  imprimir (`web/src/mimakiHistorico.js`), com fila no navegador; a rota aceita repetição e não reabre o que já terminou.
   Imprime **de verdade**: nunca teste contra a máquina sem o Lucas por perto.
 - Cores da marca: verde `#62bb46`, vermelho `#ee3b33`, amarelo `#ffd600`. Fonte Plus Jakarta Sans.
 

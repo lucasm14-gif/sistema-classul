@@ -846,3 +846,148 @@ input.busca-geral:focus-visible {
 .mesa-mimaki .pecas.arrastando {
   cursor: grabbing;
 }
+
+/* Mimaki: troca entre Imprimir e Impressões. */
+.mimaki-abas {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 4px;
+  border-radius: 999px;
+  border: 1px solid rgb(128 128 128 / 0.18);
+  background: var(--surface);
+}
+.mimaki-abas::before {
+  content: '';
+  position: absolute;
+  inset: 4px 50% 4px 4px;
+  border-radius: 999px;
+  background: var(--color-brand-600);
+  transition: transform 0.35s var(--ease-out);
+}
+.mimaki-abas[data-tela='impressoes']::before {
+  transform: translateX(100%);
+}
+.mimaki-abas button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 2.5rem;
+  padding: 0 1.1rem;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--color-slate-500);
+  transition: color 0.25s;
+}
+.mimaki-abas button[aria-pressed='true'] {
+  color: var(--surface);
+}
+
+/* Mimaki: cartões do histórico. */
+.mimaki-cartao {
+  transition: transform 0.25s var(--ease-out), box-shadow 0.25s;
+}
+.mimaki-cartao .foto {
+  transition: transform 0.35s var(--ease-out);
+}
+@media (hover: hover) {
+  .mimaki-cartao:hover {
+    transform: translateY(-4px);
+    box-shadow: 0 18px 32px -18px rgb(0 0 0 / 0.35);
+  }
+  .mimaki-cartao:hover .foto {
+    transform: scale(1.05);
+  }
+}
+.mimaki-pousa {
+  animation: surge 0.3s ease-out backwards;
+}
+
+/* Mimaki: a cabeça passando por cima da arte enquanto imprime. */
+.mimaki-agora::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 34%;
+  background: linear-gradient(90deg, transparent, rgb(42 120 214 / 0.35), transparent);
+  animation: mimakiCabeca 1.8s ease-in-out infinite alternate;
+}
+@keyframes mimakiCabeca {
+  from {
+    transform: translateX(-60%);
+  }
+  to {
+    transform: translateX(255%);
+  }
+}
+
+/* Mimaki: tela de "Terminou". A peça sai da fenda, as gotas pulam e o tique se desenha. */
+.mimaki-saida {
+  position: relative;
+  height: 15rem;
+  overflow: hidden;
+  background: var(--color-slate-100);
+}
+.mimaki-saida .fenda {
+  position: absolute;
+  z-index: 1;
+  inset: 0 0 auto;
+  height: 1.75rem;
+  background: #0b0b0c;
+  box-shadow: 0 6px 12px -4px rgb(0 0 0 / 0.45);
+}
+.mimaki-saida .folha {
+  position: absolute;
+  inset: 2.75rem 2rem 2.75rem;
+  display: grid;
+  place-items: center;
+  animation: mimakiSai 1.1s 0.15s var(--ease-out) backwards;
+}
+.mimaki-saida .folha img {
+  max-height: 9.5rem;
+}
+@keyframes mimakiSai {
+  from {
+    transform: translateY(-115%);
+  }
+}
+.mimaki-saida .gota {
+  --lado: calc(var(--n) * 12.5% + 6%);
+  position: absolute;
+  left: var(--lado);
+  bottom: 0.75rem;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  opacity: 0;
+  animation: mimakiGota 1s calc(0.95s + var(--n) * 45ms) ease-out;
+}
+@keyframes mimakiGota {
+  0% {
+    opacity: 1;
+    transform: translateY(1.5rem) scale(0.4);
+  }
+  50% {
+    opacity: 1;
+    transform: translateY(-9rem) scale(1.1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-5rem) scale(0.7);
+  }
+}
+.mimaki-tique {
+  animation: mimakiPula 0.45s 0.85s cubic-bezier(0.3, 1.6, 0.5, 1) backwards;
+}
+.mimaki-tique path {
+  stroke-dasharray: 1;
+  animation: tracoDesenha 0.35s 1.15s ease-out backwards;
+}
+@keyframes mimakiPula {
+  from {
+    transform: scale(0);
+  }
+}
