@@ -75,7 +75,7 @@ function Tintas({ tintas }) {
 
 // ---------------------------- Instalação do conector ----------------------------
 
-function Conector({ negado, atualizar, onAuthError }) {
+function Conector({ negado, atualizar, outro, onAuthError }) {
   const toast = useToast();
   const [info, setInfo] = useState(null);
   const [andamento, setAndamento] = useState(null); // 0..1
@@ -140,22 +140,24 @@ function Conector({ negado, atualizar, onAuthError }) {
   }
 
   const passos = [
-    { titulo: 'Baixe e extraia', texto: 'Extraia o zip inteiro para uma pasta deste computador.' },
-    { titulo: 'Abra o instalar.bat', texto: atualizar ? 'Ele troca o conector antigo pelo novo sozinho.' : 'Ele se instala sozinho e passa a abrir junto com o Windows.' },
+    { titulo: 'Baixe e extraia', texto: `Extraia o zip inteiro para uma pasta ${outro ? 'do outro' : 'deste'} computador.` },
+    { titulo: 'Abra o instalar.bat', texto: atualizar ? 'Ele troca o conector antigo pelo novo sozinho.' : 'Ele instala o que faltar e passa a abrir junto com o Windows. Siga o que aparecer na janela.' },
     { titulo: 'Volte para cá', texto: atualizar ? 'Os ajustes aparecem aqui assim que o conector novo abrir.' : 'Se o navegador pedir para acessar este computador, clique em Permitir.' }
   ];
   return (
     <section className={`${bloco} overflow-hidden grid lg:grid-cols-[1fr_1.15fr] animate-fade-up`}>
       <div className="ink p-8 sm:p-10 flex flex-col">
         <span className="orb"><Usb size={18} strokeWidth={1.7} /></span>
-        <h2 className="mt-8 text-3xl font-medium tracking-tight leading-[1.08] text-brand-950">{atualizar ? 'Atualize o conector deste computador' : 'Ligue este computador à Mimaki'}</h2>
+        <h2 className="mt-8 text-3xl font-medium tracking-tight leading-[1.08] text-brand-950">{outro ? 'Imprima de outro computador' : atualizar ? 'Atualize o conector deste computador' : 'Ligue este computador à Mimaki'}</h2>
         <p className="mt-4 text-sm text-slate-600 leading-relaxed max-w-sm">
           {atualizar
             ? 'A versão nova traz posição, tamanho, giro, cópias e corte. Espere a máquina parar de imprimir antes de instalar.'
-            : 'O conector é um programa pequeno que leva a arte do Classul até a máquina pelo cabo USB. Instale uma vez em cada computador que for imprimir.'}
+            : outro
+              ? 'Entre no Classul pelo outro computador, abra esta aba e baixe o conector por lá. Depois é só mudar o cabo USB, com a máquina parada.'
+              : 'O conector é um programa pequeno que leva a arte do Classul até a máquina pelo cabo USB. Instale uma vez em cada computador que for imprimir.'}
         </p>
         <p className="mt-auto pt-10 text-xs text-slate-500 leading-relaxed">
-          Precisa de Windows de 64 bits com o driver USB da Mimaki, o mesmo que o RasterLink usa.
+          Precisa de Windows de 64 bits. Se faltar o driver USB, o instalador baixa do site da Mimaki. Não funciona em Mac.
         </p>
       </div>
       <div className="p-8 sm:p-10">
@@ -409,6 +411,7 @@ export default function Mimaki({ onAuthError }) {
   // Conector 1.0 não sabe ajustar: continua imprimindo, e a tela oferece a atualização.
   const antigo = ligacao === 'ligado' && !trabalho.ajustes;
   const [verAtualizar, setVerAtualizar] = useState(false);
+  const [verOutro, setVerOutro] = useState(false);
   // Rascunho: o que a pessoa acabou de mexer e o conector ainda não recebeu.
   const [rascunho, setRascunho] = useState(null); // { id, aj }
   const mexido = rascunho?.id === id ? rascunho : null;
@@ -521,6 +524,16 @@ export default function Mimaki({ onAuthError }) {
         </div>
       )}
 
+      {ligacao === 'ligado' && !antigo && (
+        verOutro ? (
+          <div className="mt-6">
+            <Conector outro onAuthError={onAuthError} />
+            <button onClick={() => setVerOutro(false)} className={`${vazado} mt-3`}><X size={16} /> Fechar</button>
+          </div>
+        ) : (
+          <button onClick={() => setVerOutro(true)} className={`${vazado} mt-6 self-start`}><Usb size={16} /> Usar em outro computador</button>
+        )
+      )}
       {confirmando && vista?.largura && (
         <Confirmar
           trabalho={trabalho}

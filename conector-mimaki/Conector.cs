@@ -528,7 +528,7 @@ class Usb : IPorta, IDisposable
 // Estado unico do conector: uma arte por vez, uma impressao por vez.
 class Servico
 {
-    public const string VERSAO = "1.1.0", MODELO = "UJF-3042FX";
+    public const string VERSAO = "1.1.1", MODELO = "UJF-3042FX";
     static readonly string[] TINTAS = { "Magenta", "Ciano", "Amarelo", "Preto", "Branco", "Primer" };
     readonly object trava = new object();
     static readonly object travaUsb = new object();

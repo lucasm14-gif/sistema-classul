@@ -4,10 +4,10 @@ Leva a arte da aba Mimaki do Classul ate a UJF-3042FX pelo cabo USB.
 Instale em cada computador que for imprimir.
 
 1. Extraia o zip inteiro para uma pasta.
-2. Abra "instalar.bat" (nao precisa de administrador).
+2. Abra "instalar.bat". Se faltar o driver USB da Mimaki, ele baixa do site da Mimaki e abre a instalacao.
 3. Volte para a aba Mimaki. Se o navegador pedir para acessar este computador, clique em Permitir.
 
-Precisa de Windows de 64 bits com o driver USB da Mimaki (o mesmo do RasterLink).
+Precisa de Windows de 64 bits. Nao funciona em Mac.
 Feche o RasterLink antes de imprimir pelo Classul.
 Icone "M" perto do relogio: conector ligado. Clique com o botao direito para desligar.
 Se algo der errado, mande o arquivo: %LOCALAPPDATA%\ConectorMimaki\registro.txt
