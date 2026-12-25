@@ -5,12 +5,12 @@ import {
   Paperclip, PenLine, RefreshCw, Reply, ReplyAll, Search, Send, Settings2, ShieldAlert, Star, Trash2, X
 } from 'lucide-react';
 import { emailsApi, entrouComPin } from '../api';
+import { confirmar } from '../confirmar';
 import { useToast } from './Toast';
 import { usePolling } from '../usePolling';
 
-const input =
-  'w-full border-2 border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-medium outline-none transition-colors focus:border-brand-500 bg-white';
-const rotulo = 'block text-[10px] font-extrabold text-slate-400 uppercase tracking-widest mb-1.5';
+const input = 'campo';
+const rotulo = 'rotulo';
 const primario =
   'inline-flex items-center justify-center gap-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-extrabold px-5 py-2.5 rounded-full transition-colors disabled:opacity-60';
 const redondo =
@@ -122,9 +122,9 @@ function Escrever({ inicio, contas, onFechar, onEnviado, onAuthError }) {
     if (f.texto.trim()) localStorage.setItem(RASCUNHO, JSON.stringify(f));
   }, [f]);
 
-  const fechar = () => {
+  const fechar = async () => {
     if (enviando) return;
-    if (anexos.length && !confirm('Fechar este e-mail? O texto fica salvo, mas os anexos precisam ser escolhidos de novo.')) return;
+    if (anexos.length && !(await confirmar('Fechar este e-mail?\n\nO texto fica salvo, mas os anexos precisam ser escolhidos de novo.', { acao: 'Fechar' }))) return;
     onFechar();
   };
 
@@ -529,14 +529,14 @@ export default function Emails({ onAuthError }) {
     });
   };
 
-  const escreverNovo = () => {
+  const escreverNovo = async () => {
     let r = null;
     try {
       r = JSON.parse(localStorage.getItem(RASCUNHO));
     } catch {
       // rascunho ilegível: começa em branco
     }
-    if (r?.texto && contas.some((c) => c.id === r.conta) && confirm(`Continuar o e-mail que não foi enviado${r.para ? ` para ${r.para}` : ''}?`)) setCompondo(r);
+    if (r?.texto && contas.some((c) => c.id === r.conta) && (await confirmar(`Continuar o e-mail que não foi enviado${r.para ? ` para ${r.para}` : ''}?`, { acao: 'Continuar', cancelar: 'Começar outro' }))) setCompondo(r);
     else {
       localStorage.removeItem(RASCUNHO);
       setCompondo({ titulo: 'Novo e-mail', conta: contaId, para: '', cc: '', cco: '', assunto: '', texto: '', origem: null });
@@ -649,7 +649,7 @@ export default function Emails({ onAuthError }) {
             </div>
           )}
           {!lista && !erro && <Esqueleto />}
-          {lista && !lista.mensagens.length && <p className="px-6 py-16 text-center text-sm font-medium text-slate-400">{busca ? 'Nenhum e-mail encontrado.' : 'Nenhum e-mail aqui.'}</p>}
+          {lista && !lista.mensagens.length && <p className="px-6 py-16 text-center text-sm text-slate-500">{busca ? 'Nenhum e-mail encontrado.' : 'Nenhum e-mail aqui.'}</p>}
           {lista?.mensagens.map((m) => (
             <button key={m.uid} onClick={() => abrir(m)} aria-current={aberta === m.uid ? 'true' : undefined} className={`relative w-full border-b border-black/5 pl-6 pr-4 py-3 text-left transition-colors ${aberta === m.uid ? 'bg-black/5' : 'hover:bg-black/[0.03]'}`}>
               {!m.lida && <span className="absolute left-2.5 top-[1.15rem] w-1.5 h-1.5 rounded-full" style={{ background: '#62bb46' }}><span className="sr-only">Não lida</span></span>}
@@ -657,7 +657,7 @@ export default function Emails({ onAuthError }) {
                 <span className={`truncate text-[13px] text-brand-950 ${m.lida ? 'font-medium' : 'font-extrabold'}`}>
                   {enviadas ? `Para ${m.para.map(nome).join(', ') || 'ninguém'}` : nome(m.de)}
                 </span>
-                <span className="ml-auto shrink-0 text-[11px] font-medium text-slate-400 tabular-nums">{dataCurta(m.data)}</span>
+                <span className="ml-auto shrink-0 text-xs text-slate-500 tabular-nums">{dataCurta(m.data)}</span>
               </span>
               <span className="mt-0.5 flex items-center gap-1.5">
                 <span className={`truncate text-xs ${m.lida ? 'text-slate-500' : 'font-bold text-brand-950'}`}>{m.assunto || '(sem assunto)'}</span>
@@ -715,7 +715,7 @@ export default function Emails({ onAuthError }) {
                     <p className="mt-1">Para {msg.para.map(completo).join(', ') || 'destinatários ocultos'}</p>
                     {msg.cc.length > 0 && <p>Cc {msg.cc.map(completo).join(', ')}</p>}
                   </div>
-                  <time className="shrink-0 text-xs font-medium text-slate-400">{msg.data && new Date(msg.data).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</time>
+                  <time className="shrink-0 text-[13px] text-slate-500">{msg.data && new Date(msg.data).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</time>
                 </div>
                 {msg.anexos.length > 0 && (
                   <div className="mb-5 flex flex-wrap gap-2">

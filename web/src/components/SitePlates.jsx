@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Camera, Download, FileImage, Layers, LoaderCircle, MessageCircle, RefreshCw, Upload } from 'lucide-react';
+import { Camera, Download, FileImage, LoaderCircle, MessageCircle, Upload } from 'lucide-react';
 import { api } from '../api';
 import { openWhatsApp } from '../whatsapp';
 import { buildRealPhoto, plateRatio, prepareArt } from '../plates/realPhoto';
+import { Abertura, Vazio } from '../ui';
 import { useToast } from './Toast';
 
 const when = (iso) => new Date(iso).toLocaleString('pt-BR', {
@@ -75,7 +76,6 @@ const CASES = [
   { id: 'azul', label: 'Azul', swatch: '#1c2a52' },
   { id: 'vermelho', label: 'Vermelho', swatch: '#a41b22' }
 ];
-const chip = (on) => `inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold ${on ? 'border-brand-600 bg-brand-600 text-white' : 'border-black/10 hover:bg-black/[0.04]'}`;
 
 // Foto realista de uma arte que já está pronta no Corel. Tudo acontece neste navegador: a arte não é enviada a lugar nenhum.
 function ReadyArtPhoto() {
@@ -113,35 +113,35 @@ function ReadyArtPhoto() {
   };
 
   return (
-    <section className="bg-white rounded-3xl border border-black/5 shadow-sm p-4 sm:p-5 mb-5">
-      <h2 className="font-extrabold text-brand-950 flex items-center gap-2"><Camera size={17} /> Foto realista de arte pronta</h2>
-      <p className="text-sm font-semibold text-slate-500 mb-4">Use uma arte do Corel exportada em PNG ou JPG, com fundo branco e sem o metal.</p>
+    <section className="cartao p-5 sm:p-7 mb-4">
+      <h2 className="text-[17px] font-bold text-brand-950">Foto realista de arte pronta</h2>
+      <p className="mt-1 text-[13px] text-slate-500 mb-5">Use uma arte do Corel exportada em PNG ou JPG, com fundo branco e sem o metal.</p>
       <div className="grid gap-5 lg:grid-cols-2">
         <div className="flex flex-col gap-4">
           <div>
-            <p className="text-xs font-extrabold text-slate-500 mb-2">Tamanho da placa (cm)</p>
+            <p className="rotulo">Tamanho da placa (cm)</p>
             <div className="flex flex-wrap gap-2">
-              {PLATE_SIZES.map((s) => <button key={s} type="button" aria-pressed={size === s} onClick={() => setSize(s)} className={chip(size === s)}>{s.replace('x', '×')}</button>)}
+              {PLATE_SIZES.map((s) => <button key={s} type="button" aria-pressed={size === s} onClick={() => setSize(s)} className="opcao">{s.replace('x', '×')}</button>)}
             </div>
           </div>
           <div>
-            <p className="text-xs font-extrabold text-slate-500 mb-2">Estojo de veludo</p>
+            <p className="rotulo">Estojo de veludo</p>
             <div className="flex flex-wrap gap-2">
               {CASES.map((c) => (
-                <button key={c.id} type="button" aria-pressed={color === c.id} onClick={() => setColor(c.id)} className={chip(color === c.id)}>
+                <button key={c.id} type="button" aria-pressed={color === c.id} onClick={() => setColor(c.id)} className="opcao">
                   <span className="w-4 h-4 rounded border border-white/40" style={{ background: c.swatch }} /> {c.label}
                 </button>
               ))}
             </div>
           </div>
           <div>
-            <p className="text-xs font-extrabold text-slate-500 mb-2">Arte</p>
-            <label className="inline-flex items-center gap-2 rounded-xl border border-dashed border-black/20 px-3 py-2 text-xs font-bold cursor-pointer hover:bg-black/[0.04]">
+            <p className="rotulo">Arte</p>
+            <label className="btn btn-claro cursor-pointer max-w-full">
               <Upload size={14} /> {file ? file.name : 'Escolher arquivo'}
               <input id="readyArtFile" type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={(e) => { setFile(e.target.files[0] || null); setNotes([]); }} />
             </label>
           </div>
-          <div className="flex flex-col gap-2 text-xs font-bold text-slate-600">
+          <div className="flex flex-col gap-2 text-[13px] text-slate-600">
             <label className="inline-flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={black} onChange={() => setBlack(!black)} /> Gravar tudo em preto</label>
             <label className="inline-flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={trim} onChange={() => setTrim(!trim)} /> Cortar contorno fino da borda</label>
           </div>
@@ -207,22 +207,19 @@ export default function SitePlates({ onAuthError }) {
   };
 
   return (
-    <div className="h-full overflow-y-auto p-4 sm:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
-        <div>
-          <h1 className="text-xl font-extrabold text-brand-950 flex items-center gap-2"><Layers size={20} /> Placas do site</h1>
-          <p className="text-sm font-semibold text-slate-500">Cada placa montada na landing page, com a imagem e o vetor para o CorelDRAW.</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-600 cursor-pointer">
-            <input type="checkbox" checked={state.send_image} onChange={toggle} /> Responder com a imagem no WhatsApp
+    <div className="px-3 md:px-6 pb-8">
+      <Abertura
+        acoes={
+          <label className="flex items-center gap-2.5 text-[13px] text-slate-600 cursor-pointer">
+            <input type="checkbox" checked={state.send_image} onChange={toggle} className="w-4 h-4 accent-brand-600" /> Responder com a imagem no WhatsApp
           </label>
-          <button type="button" onClick={load} aria-label="Atualizar" className="p-2 rounded-xl border border-black/10 hover:bg-black/[0.04]"><RefreshCw size={15} /></button>
-        </div>
-      </div>
+        }
+      >
+        Cada placa que o cliente monta no site, com a imagem e o vetor para o CorelDRAW.
+      </Abertura>
       <ReadyArtPhoto />
       {state.plates && !state.plates.length && (
-        <p className="bg-white rounded-3xl border border-black/5 p-8 text-center text-sm font-semibold text-slate-500">Nenhuma placa montada ainda.</p>
+        <div className="cartao"><Vazio titulo="Nenhuma placa montada ainda">Quando alguém montar uma placa na página do site, ela aparece aqui.</Vazio></div>
       )}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {state.plates?.map((p) => (

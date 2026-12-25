@@ -76,6 +76,13 @@
   --color-yellow-700: #7a5e0e;
   --color-yellow-800: #644d0c;
   --color-yellow-900: #4a3909;
+
+  /* Verde da marca (#62bb46): só para o que está resolvido — pronto, pago, aprovado. */
+  --color-verde-50: #edf6e9;
+  --color-verde-100: #dcefd4;
+  --color-verde-500: #62bb46;
+  --color-verde-600: #3f8f29;
+  --color-verde-700: #2f6d1e;
 }
 
 :root {
@@ -161,23 +168,13 @@ body {
 
 /* ------------------------------- Tipografia -------------------------------- */
 
-/* Título de cada aba: grande e leve, como "Management" na referência. */
-/* (fora de cartões: os títulos das telas de PIN ficam do tamanho normal) */
-main h2.text-xl:not(.bg-white *),
-main h1.text-2xl:not(.bg-white *),
-main h1.text-xl:not(.bg-white *) {
-  font-size: clamp(1.9rem, 1.2rem + 1.9vw, 2.75rem);
-  line-height: 1.02;
+/* Título da tela: grande e leve, sempre no topo (App.jsx). */
+.titulo-tela {
+  font-size: clamp(1.55rem, 1.1rem + 1.35vw, 2.3rem);
+  line-height: 1.08;
   font-weight: 400;
-  letter-spacing: -0.045em;
-  margin-bottom: 0.35rem;
-}
-main h2.text-xl:not(.bg-white *) svg,
-main h1.text-2xl:not(.bg-white *) svg,
-main h1.text-xl:not(.bg-white *) svg {
-  width: 0.72em;
-  height: 0.72em;
-  stroke-width: 1.5;
+  letter-spacing: -0.042em;
+  color: var(--color-brand-950);
 }
 
 h1,
@@ -252,6 +249,8 @@ select:focus-visible {
   --color-slate-400: #85858a;
   --color-slate-500: #a0a0a5;
   --color-slate-600: #c2c2c6;
+  --color-slate-700: #d9d9dd;
+  --color-slate-800: #ececee;
 
   /* Tinta invertida: 500–950 claros (texto e botões), 50–300 vidros escuros. */
   --color-brand-50: #1b1b1e;
@@ -279,6 +278,11 @@ select:focus-visible {
   --color-yellow-700: #e7c95f;
   --color-yellow-800: #edd47a;
   --color-yellow-900: #f3df95;
+  --color-verde-50: #15220f;
+  --color-verde-100: #1e3216;
+  --color-verde-500: #6fc653;
+  --color-verde-600: #84d36b;
+  --color-verde-700: #a5e190;
 
   --surface: #151517;
   --frame: rgb(255 255 255 / 0.035);
@@ -587,6 +591,287 @@ select:focus-visible {
     transform: scale(0.97);
   }
 
+  /* Quantos itens esperam alguém, no próprio menu. */
+  .nav-aviso {
+    margin-left: auto;
+    min-width: 1.35rem;
+    height: 1.35rem;
+    padding: 0 0.4rem;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--color-slate-100);
+    color: var(--color-slate-600);
+    font-size: 0.7rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .nav-aviso.urgente {
+    background: var(--color-flame-600);
+    color: #ffffff;
+  }
+  .dark .nav-aviso.urgente {
+    color: #0a0a0b;
+  }
+  .is-active .nav-aviso:not(.urgente) {
+    background: rgb(255 255 255 / 0.18);
+    color: inherit;
+  }
+  .dark .is-active .nav-aviso:not(.urgente) {
+    background: rgb(0 0 0 / 0.12);
+  }
+
+  /* ---- Peças comuns a todas as telas ---- */
+  .cartao {
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    border-radius: 1.5rem;
+    box-shadow: 0 1px 2px rgb(20 20 22 / 0.04), 0 6px 14px -10px rgb(20 20 22 / 0.22);
+  }
+  .dark .cartao {
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05);
+  }
+  .rotulo {
+    display: block;
+    margin-bottom: 0.4rem;
+    font-size: 0.78rem;
+    font-weight: 500;
+    color: var(--color-slate-500);
+  }
+  .campo {
+    width: 100%;
+    min-height: 2.75rem;
+    padding: 0.6rem 0.9rem;
+    border: 1px solid rgb(10 10 11 / 0.12);
+    border-radius: 0.9rem;
+    background: var(--surface);
+    font-size: 0.875rem;
+    color: var(--color-brand-950);
+    outline: none;
+  }
+  .campo:focus {
+    border-color: var(--color-brand-500);
+  }
+  .dark .campo {
+    border-color: rgb(255 255 255 / 0.13);
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 2.6rem;
+    padding: 0 1.15rem;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    font-size: 0.83rem;
+    font-weight: 500;
+    white-space: nowrap;
+    transition: background-color 0.2s, border-color 0.2s, color 0.2s, transform 0.25s var(--ease-out);
+  }
+  .btn:active {
+    transform: scale(0.97);
+  }
+  .btn:disabled {
+    opacity: 0.45;
+    transform: none;
+  }
+  .btn-tinta {
+    background: var(--ink);
+    color: var(--surface);
+  }
+  .btn-tinta:hover:not(:disabled) {
+    background: var(--color-brand-700);
+  }
+  .btn-claro {
+    background: var(--surface);
+    border-color: rgb(10 10 11 / 0.12);
+    color: var(--color-slate-700);
+  }
+  .btn-claro:hover:not(:disabled) {
+    border-color: var(--color-brand-400);
+    color: var(--color-brand-950);
+  }
+  :is(.dark, .ink) .btn-claro {
+    border-color: rgb(255 255 255 / 0.16);
+    color: var(--color-slate-600);
+  }
+  .btn-perigo {
+    background: var(--color-flame-600);
+    color: #ffffff;
+  }
+  .btn-perigo:hover:not(:disabled) {
+    background: var(--color-flame-700);
+  }
+  :is(.dark, .ink) .btn-perigo {
+    color: #0a0a0b;
+  }
+  .btn-nu {
+    color: var(--color-slate-500);
+    padding: 0 0.85rem;
+  }
+  .btn-nu:hover:not(:disabled) {
+    color: var(--color-brand-950);
+    background: rgb(128 128 128 / 0.1);
+  }
+  .btn-nu.perigo:hover:not(:disabled) {
+    color: var(--color-flame-600);
+    background: var(--color-flame-50);
+  }
+  .btn-p {
+    min-height: 2.1rem;
+    padding: 0 0.85rem;
+    font-size: 0.76rem;
+  }
+  /* Escolha entre poucas opções (produto, tamanho, pagamento…). */
+  .opcao {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    min-height: 2.5rem;
+    padding: 0 0.95rem;
+    border: 1px solid rgb(10 10 11 / 0.12);
+    border-radius: 0.9rem;
+    font-size: 0.8rem;
+    font-weight: 500;
+    white-space: nowrap;
+    color: var(--color-slate-600);
+    transition: background-color 0.2s, border-color 0.2s, color 0.2s;
+  }
+  .opcao:hover {
+    border-color: var(--color-brand-400);
+    color: var(--color-brand-950);
+  }
+  .opcao[aria-pressed='true'] {
+    background: var(--ink);
+    border-color: transparent;
+    color: var(--surface);
+  }
+  .opcao-p {
+    min-height: 1.95rem;
+    padding: 0 0.7rem;
+    border-radius: 999px;
+    font-size: 0.74rem;
+  }
+  :is(.dark, .ink) .opcao {
+    border-color: rgb(255 255 255 / 0.14);
+  }
+  .btn-icone {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: 999px;
+    color: var(--color-slate-500);
+    transition: background-color 0.2s, color 0.2s;
+  }
+  .btn-icone:hover:not(:disabled) {
+    color: var(--color-brand-950);
+    background: rgb(128 128 128 / 0.12);
+  }
+  .btn-icone.perigo:hover:not(:disabled) {
+    color: var(--color-flame-600);
+    background: var(--color-flame-50);
+  }
+  .btn-icone:disabled {
+    opacity: 0.4;
+  }
+  .selo {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.16rem 0.55rem;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 500;
+    white-space: nowrap;
+    background: rgb(10 10 11 / 0.055);
+    color: var(--color-slate-600);
+  }
+  :is(.dark, .ink) .selo:not(.verde, .ambar, .vermelho) {
+    background: rgb(255 255 255 / 0.09);
+  }
+  .selo.verde {
+    background: var(--color-verde-50);
+    color: var(--color-verde-700);
+  }
+  .selo.ambar {
+    background: var(--color-sun-100);
+    color: var(--color-yellow-800);
+  }
+  .selo.vermelho {
+    background: var(--color-flame-50);
+    color: var(--color-flame-700);
+  }
+
+  /* Troca de visão dentro de uma tela (Quadro, Lista, Arquivados…). */
+  .segmento {
+    display: inline-flex;
+    gap: 2px;
+    padding: 4px;
+    border-radius: 999px;
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .segmento > button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    flex: none;
+    min-height: 2.15rem;
+    padding: 0 1rem;
+    border-radius: 999px;
+    font-size: 0.8rem;
+    font-weight: 500;
+    white-space: nowrap;
+    color: var(--color-slate-500);
+    transition: background-color 0.2s, color 0.2s;
+  }
+  .segmento > button:hover {
+    color: var(--color-brand-950);
+  }
+  .segmento > button[aria-pressed='true'] {
+    background: var(--ink);
+    color: var(--surface);
+  }
+  .segmento .conta {
+    font-size: 0.72rem;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.7;
+  }
+
+  /* Bloco de texto grande e leve (frase do dia na tela Hoje). */
+  .frase {
+    font-size: clamp(1.25rem, 0.95rem + 1vw, 1.8rem);
+    line-height: 1.32;
+    font-weight: 400;
+    letter-spacing: -0.028em;
+    color: var(--color-slate-500);
+    text-wrap: pretty;
+  }
+  .frase button {
+    color: var(--color-brand-950);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.18em;
+    text-decoration-color: var(--color-slate-300);
+    transition: text-decoration-color 0.2s;
+  }
+  .frase button:hover {
+    text-decoration-color: currentColor;
+  }
+  .frase button.alerta {
+    color: var(--color-flame-600);
+  }
+
   /* Pílulas do topo: círculo preto + pílula branca. */
   .pill {
     display: inline-flex;
@@ -625,6 +910,55 @@ select:focus-visible {
   }
   .orb-ghost:hover {
     color: var(--color-brand-950);
+  }
+}
+
+/* ------------------------------ Perguntas (confirmar.js) -------------------- */
+
+.pergunta {
+  margin: auto;
+  width: min(26rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  padding: 0;
+  border: 1px solid var(--hairline);
+  border-radius: 1.6rem;
+  background: var(--surface);
+  color: var(--color-brand-950);
+  box-shadow: 0 30px 70px -20px rgb(0 0 0 / 0.45);
+  animation: perguntaEntra 0.22s var(--ease-out);
+}
+.pergunta::backdrop {
+  background: rgb(20 20 22 / 0.45);
+}
+.pergunta form {
+  padding: 1.6rem 1.6rem 1.25rem;
+}
+.pergunta h2 {
+  font-size: 1.1rem;
+  font-weight: 500;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.pergunta p {
+  margin-top: 0.55rem;
+  font-size: 0.875rem;
+  line-height: 1.55;
+  color: var(--color-slate-500);
+}
+.pergunta .campo {
+  margin-top: 1rem;
+}
+.pergunta form > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.4rem;
+  margin-top: 1.4rem;
+}
+@keyframes perguntaEntra {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
   }
 }
 
@@ -760,13 +1094,6 @@ select:focus-visible {
   textarea {
     font-size: 16px;
   }
-  /* Avisos acima do menu de baixo. */
-  body:has(.barra-celular) .avisos {
-    left: 0.75rem;
-    right: 0.75rem;
-    bottom: 4.75rem;
-    max-width: none;
-  }
 }
 
 /* Rótulos minúsculos (9 e 10px) sobem um ponto em todas as telas. */
@@ -775,6 +1102,14 @@ select:focus-visible {
 }
 .text-\[10px\] {
   font-size: 11px;
+}
+
+/* Telas baixas (notebook): o menu inteiro cabe sem rolar. */
+@media (max-height: 820px) {
+  .nav-item,
+  .nav-pilula {
+    height: 2rem;
+  }
 }
 
 /* A busca geral é um campo sem moldura: o foco já é o próprio painel. */
@@ -802,10 +1137,6 @@ input.busca-geral:focus-visible {
 /* Avisos abaixo do topo, para não cobrir o botão de emitir. */
 .notas-cel-aberto .avisos {
   top: calc(4rem + env(safe-area-inset-top));
-  bottom: auto;
-  left: 0.75rem;
-  right: 0.75rem;
-  max-width: none;
 }
 
 /* O botão de salvar do cadastro fica sempre à vista. */

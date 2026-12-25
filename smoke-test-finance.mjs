@@ -6,7 +6,7 @@ process.env.EVOLUTION_INSTANCE = '';
 
 import { newDb } from 'pg-mem';
 
-const ROOT = '/Users/lucasmac/Desktop/sistema classul';
+const ROOT = decodeURIComponent(new URL('.', import.meta.url).pathname).replace(/\/$/, '');
 const { _setPoolForTests } = await import(`file://${ROOT}/lib/db.js`);
 const { default: app } = await import(`file://${ROOT}/api/index.js`);
 

@@ -10,7 +10,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import express from 'express';
 
-const ROOT = '/Users/lucasmac/Desktop/sistema classul';
+const ROOT = decodeURIComponent(new URL('.', import.meta.url).pathname).replace(/\/$/, '');
 const PORT = 3140;
 const { _setPoolForTests, setSettings, ensureSchema } = await import(`file://${ROOT}/lib/db.js`);
 

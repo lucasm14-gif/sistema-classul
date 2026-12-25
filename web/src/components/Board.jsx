@@ -1,17 +1,29 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { DragDropContext, Droppable, Draggable } from '@hello-pangea/dnd';
-import { Archive, CloudOff, Plus, MessageCircle, RefreshCw, Search, X } from 'lucide-react';
+import { Archive, CloudOff, Plus, MessageCircle, Search, X } from 'lucide-react';
 import { api, getUser } from '../api';
+import { podeMover, useAvisarMovido } from '../acoesPedido';
+import { confirmar } from '../confirmar';
 import { COLUMNS, formatBRL, parseBRL } from '../constants';
 import { FILTROS, combina, porEntrega, quitado, resolvido } from '../pedidos';
 import { abrirPedido, animarMudancas, fecharPedido, fotografar } from '../movimento';
+import { atualizarPainel } from '../painel';
+import { irPara, useRota } from '../rota';
+import { Segmento } from '../ui';
 import { useCelular } from '../useCelular';
 import { usePolling } from '../usePolling';
+import Archived from './Archived';
 import Contador from './Contador';
+import ListaPedidos from './ListaPedidos';
 import OrderCard from './OrderCard';
 import OrderModal from './OrderModal';
-import UpcomingDeliveries from './UpcomingDeliveries';
 import { useToast } from './Toast';
+
+const VISOES = [
+  { id: 'quadro', label: 'Quadro' },
+  { id: 'lista', label: 'Lista' },
+  { id: 'arquivados', label: 'Arquivados' }
+];
 
 const reais = (n) => formatBRL(n.toFixed(2).replace('.', ','));
 const soma = (lista) => lista.reduce((s, o) => s + parseBRL(o.value), 0);
@@ -32,12 +44,17 @@ export default function Board({ onAuthError }) {
   const [falha, setFalha] = useState('');
   const [modal, setModal] = useState(null); // null | 'new' | order object
   const [search, setSearch] = useState('');
-  const [filtro, setFiltro] = useState(null);
   const [etapa, setEtapa] = useState('novo'); // celular: uma etapa por vez
-  const [arquivando, setArquivando] = useState(false);
+  const [emAndamento, setEmAndamento] = useState(null); // ação em vários pedidos
   const celular = useCelular();
   const toast = useToast();
+  const avisarMovido = useAvisarMovido();
   const buscaRef = useRef(null);
+  // A visão e o filtro moram no endereço: #board/lista/atrasados.
+  const rota = useRota();
+  const visao = VISOES.some((v) => v.id === rota.sub) ? rota.sub : 'quadro';
+  const filtro = FILTROS.some((f) => f.id === rota.item) ? rota.item : null;
+  const setFiltro = (id) => irPara(`board/${visao}${id ? `/${id}` : ''}`, { trocar: true });
 
   // Enquanto alguém arrasta ou grava, a atualização automática não pode trazer uma lista
   // velha por cima. `versao` descarta respostas pedidas antes da última mudança local.
@@ -122,21 +139,6 @@ export default function Board({ onAuthError }) {
     setOrders((prev) => prev.filter((o) => o.id !== id));
   };
 
-  const avisarMovido = useCallback(
-    ({ order, notification }) => {
-      const n = order.order_number;
-      if (notification?.sent) toast(`WhatsApp enviado para o cliente do pedido ${n}.`, 'success');
-      else if (notification?.error) toast(`Pedido ${n}: falha no WhatsApp. ${notification.error}`, 'error', 8000);
-      else if (notification?.reason && !notification.reason.includes('sem mensagem automática')) toast(`Pedido ${n}: ${notification.reason}`, 'info');
-      if (order.status !== 'entregue') return;
-      const pendencias = [!order.has_invoice && 'nota fiscal', order.payment_status !== 'pago' && 'pagamento'].filter(Boolean);
-      if (pendencias.length) {
-        toast(`Pedido ${n} entregue com pendência: ${pendencias.join(' e ')}. Abra o card para resolver.`, 'info', 8000);
-      }
-    },
-    [toast]
-  );
-
   const mover = useCallback(
     async (order, status, animar = true) => {
       ocupado.current += 1;
@@ -150,6 +152,7 @@ export default function Board({ onAuthError }) {
         if (!onAuthError(err)) toast(err.message, 'error');
       } finally {
         ocupado.current -= 1;
+        atualizarPainel();
       }
     },
     [aplicar, avisarMovido, onAuthError, toast]
@@ -163,11 +166,10 @@ export default function Board({ onAuthError }) {
     if (order) mover(order, destination.droppableId, false); // a mão já levou o cartão
   };
 
-  // No toque é fácil errar: confirma antes das etapas que avisam o cliente.
+  // Pelo botão é fácil errar: confirma antes das etapas que avisam o cliente.
   const avancar = useCallback(
-    (order, col) => {
-      if (col.whatsapp && !confirm(`Mover ${order.order_number} (${order.customer_name}) para "${col.title}"?\n\nSe o aviso automático estiver ligado, o cliente recebe WhatsApp.`)) return;
-      mover(order, col.id);
+    async (order, col) => {
+      if (await podeMover(order, col)) mover(order, col.id);
     },
     [mover]
   );
@@ -185,36 +187,46 @@ export default function Board({ onAuthError }) {
       },
       { mostrar: isNew }
     );
+    atualizarPainel();
     toast(isNew ? `Pedido ${order.order_number} criado.` : `Pedido ${order.order_number} atualizado.`, 'success');
   };
+
+  // Uma ação em vários pedidos, um por vez. `fazer` devolve o pedido novo, ou nada se saiu do quadro.
+  const emLote = async (lista, fazer, aviso) => {
+    setEmAndamento({ feitos: 0, total: lista.length });
+    ocupado.current += 1;
+    let feitos = 0;
+    try {
+      for (const o of lista) {
+        const novo = await fazer(o);
+        if (novo) aplicar(novo);
+        else tirar(o.id);
+        feitos += 1;
+        setEmAndamento({ feitos, total: lista.length });
+      }
+      toast(aviso(feitos), 'success');
+      return true;
+    } catch (err) {
+      if (!onAuthError(err)) toast(`Fiz ${feitos} de ${lista.length} e parei. ${err.message}`, 'error', 8000);
+      return false;
+    } finally {
+      ocupado.current -= 1;
+      setEmAndamento(null);
+      atualizarPainel();
+    }
+  };
+  const arquivar = (lista) => emLote(lista, (o) => api.archiveOrder(o.id, true).then(() => null), (n) => `${n} pedido${n > 1 ? 's arquivados' : ' arquivado'}.`);
 
   const resolvidos = useMemo(() => orders.filter(resolvido), [orders]);
   const arquivarResolvidos = async () => {
     const n = resolvidos.length;
-    if (!confirm(`Arquivar ${n} pedido${n > 1 ? 's' : ''} entregue${n > 1 ? 's' : ''}, pago${n > 1 ? 's' : ''} e com nota fiscal?\n\nEles saem do quadro e continuam na aba Arquivados.`)) return;
-    setArquivando(true);
-    ocupado.current += 1;
-    let feitos = 0;
-    try {
-      for (const o of resolvidos) {
-        await api.archiveOrder(o.id, true);
-        tirar(o.id);
-        feitos += 1;
-      }
-      toast(`${feitos} pedido${feitos > 1 ? 's arquivados' : ' arquivado'}.`, 'success');
-    } catch (err) {
-      if (!onAuthError(err)) toast(`Arquivei ${feitos} de ${n}. ${err.message}`, 'error', 8000);
-    } finally {
-      ocupado.current -= 1;
-      setArquivando(false);
-    }
+    const s = n > 1 ? 's' : '';
+    if (await confirmar(`Arquivar ${n} pedido${s} entregue${s}, pago${s} e com nota fiscal?\n\nSai do quadro e continua em Arquivados.`, { acao: 'Arquivar' })) arquivar(resolvidos);
   };
 
   const teste = FILTROS.find((f) => f.id === filtro)?.teste;
-  const colunas = useMemo(() => {
-    const visiveis = orders.filter((o) => (!teste || teste(o)) && combina(o, search)).sort(porEntrega);
-    return COLUMNS.map((col) => ({ ...col, cards: visiveis.filter((o) => o.status === col.id) }));
-  }, [orders, teste, search]);
+  const visiveis = useMemo(() => orders.filter((o) => (!teste || teste(o)) && combina(o, search)).sort(porEntrega), [orders, teste, search]);
+  const colunas = useMemo(() => COLUMNS.map((col) => ({ ...col, cards: visiveis.filter((o) => o.status === col.id) })), [visiveis]);
   const filtrando = Boolean(teste || search.trim());
   const abertos = orders.filter((o) => o.status !== 'entregue').length;
   const devido = soma(orders.filter((o) => !quitado(o)));
@@ -232,95 +244,79 @@ export default function Board({ onAuthError }) {
     loading && !orders.length ? (
       <CardsCarregando />
     ) : (
-      !cards.length && <p className="text-xs font-medium text-slate-400 text-center py-8">{filtrando ? 'Nada com esse filtro' : 'Nenhum pedido'}</p>
+      !cards.length && <p className="text-[13px] text-slate-500 text-center py-8">{filtrando ? 'Nada com esse filtro' : 'Nenhum pedido'}</p>
     );
 
   const botaoArquivar = resolvidos.length > 0 && (
-    <button
-      onClick={arquivarResolvidos}
-      disabled={arquivando}
-      className="mx-2.5 mb-2.5 min-h-9 flex items-center justify-center gap-2 rounded-xl border border-dashed border-black/15 text-xs font-bold text-slate-600 hover:bg-white transition-colors disabled:opacity-60"
-    >
-      <Archive size={13} /> {arquivando ? 'Arquivando…' : `Arquivar resolvidos (${resolvidos.length})`}
+    <button onClick={arquivarResolvidos} disabled={Boolean(emAndamento)} className="btn btn-claro btn-p mx-2.5 mb-2.5">
+      <Archive size={13} /> {emAndamento ? 'Arquivando…' : `Arquivar resolvidos (${resolvidos.length})`}
     </button>
   );
+  const segmento = <Segmento rotulo="Visão dos pedidos" valor={visao} onTrocar={(id) => irPara(`board/${id}${filtro && id !== 'arquivados' ? `/${filtro}` : ''}`, { trocar: true })} opcoes={VISOES} />;
+
+  if (visao === 'arquivados') {
+    return (
+      <div className="px-3 md:px-6 pb-6">
+        <div className="pb-4">{segmento}</div>
+        <Archived onAuthError={onAuthError} />
+      </div>
+    );
+  }
 
   return (
-    <div className="md:h-full flex flex-col animate-fade-up">
-      <div className="px-4 sm:px-6 pt-2 sm:pt-4 pb-3 flex flex-wrap items-center gap-3">
-        <div className="w-full md:w-auto">
-          <h2 className="text-xl font-extrabold tracking-tight text-brand-950">Pedidos</h2>
-          <p className="text-[13px] font-medium text-slate-500 tabular-nums">
-            {carregou ? <>{numero(abertos)} em aberto</> : 'Carregando…'}
-            {devido > 0 && <> · {numero(devido, reais(devido))} em pedidos não quitados</>}
-          </p>
-        </div>
-
-        <div className="relative flex-1 min-w-[160px] max-w-xs md:ml-auto">
-          <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+    <div className={`${visao === 'quadro' ? 'md:h-full' : 'min-h-full'} flex flex-col`}>
+      <div className="px-3 md:px-6 pb-3 flex flex-wrap items-center gap-2.5">
+        <div className="mr-auto">{segmento}</div>
+        <div className="relative order-last md:order-none w-full md:w-40 lg:w-60">
+          <Search size={16} strokeWidth={1.7} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
           <input
             ref={buscaRef}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             onKeyDown={(e) => e.key === 'Escape' && (setSearch(''), e.currentTarget.blur())}
-            placeholder="Filtrar o quadro"
-            aria-label="Filtrar o quadro"
+            placeholder="Filtrar pedidos"
+            aria-label="Filtrar pedidos"
             title="Atalho: /"
-            className="w-full bg-white border border-black/5 rounded-full pl-9 pr-9 py-2.5 text-sm font-medium outline-none transition-colors focus:border-brand-400 shadow-sm"
+            className="campo !rounded-full !pl-11 !pr-10"
           />
           {search && (
-            <button onClick={() => setSearch('')} aria-label="Limpar busca" className="absolute right-1.5 top-1/2 -translate-y-1/2 p-2 text-slate-400 hover:text-brand-950">
-              <X size={14} />
+            <button onClick={() => setSearch('')} aria-label="Limpar busca" className="btn-icone absolute right-0.5 top-1/2 -translate-y-1/2">
+              <X size={15} />
             </button>
           )}
         </div>
-        <button
-          onClick={() => load()}
-          title="Atualizar agora (o quadro também se atualiza sozinho)"
-          aria-label="Atualizar"
-          className="hidden md:block p-2.5 rounded-full bg-white border border-black/5 text-slate-500 hover:text-brand-950 shadow-sm transition-colors"
-        >
-          <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
-        </button>
-        <button
-          onClick={() => setModal('new')}
-          title="Atalho: N"
-          className="flex items-center gap-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-extrabold px-5 py-2.5 rounded-full shadow-lg shadow-brand-600/25 transition-colors"
-        >
-          <Plus size={16} strokeWidth={2.5} /> Novo<span className="hidden sm:inline -ml-1"> pedido</span>
+        <button onClick={() => setModal('new')} title="Atalho: N" className="btn btn-tinta max-sm:!px-3.5">
+          <Plus size={16} /> <span>Novo<span className="max-sm:sr-only"> pedido</span></span>
         </button>
       </div>
 
-      <div className="px-4 sm:px-6 pb-3 flex gap-1.5 overflow-x-auto shrink-0 [scrollbar-width:none]">
-        {FILTROS.map((f) => {
-          const n = orders.filter(f.teste).length;
-          const ativo = filtro === f.id;
-          return (
-            <button
-              key={f.id}
-              onClick={() => setFiltro(ativo ? null : f.id)}
-              aria-pressed={ativo}
-              className={`shrink-0 min-h-9 px-3.5 rounded-full border text-xs font-bold whitespace-nowrap transition-colors ${
-                ativo
-                  ? 'bg-brand-600 text-white border-transparent'
-                  : f.alerta && n
-                  ? 'bg-flame-50 text-flame-700 border-flame-100 hover:border-flame-300'
-                  : 'bg-white text-slate-600 border-black/5 hover:border-brand-300'
-              }`}
-            >
-              {f.label} <span className="tabular-nums opacity-70">{numero(n)}</span>
-            </button>
-          );
-        })}
-        {filtrando && (
-          <button onClick={limpar} className="shrink-0 min-h-9 px-3 text-xs font-bold text-slate-500 hover:text-brand-950 whitespace-nowrap">
-            Limpar filtros
-          </button>
-        )}
+      <div className="px-3 md:px-6 pb-4 flex items-center gap-4">
+        <div className="flex gap-1.5 overflow-x-auto [scrollbar-width:none]" role="group" aria-label="Filtros">
+          {FILTROS.map((f) => {
+            const n = orders.filter(f.teste).length;
+            const ativo = filtro === f.id;
+            if (!n && !ativo) return null; // filtro sem nada dentro só ocupa espaço
+            return (
+              <button
+                key={f.id}
+                onClick={() => setFiltro(ativo ? null : f.id)}
+                aria-pressed={ativo}
+                className={`btn btn-p shrink-0 ${ativo ? 'btn-tinta' : f.alerta ? 'bg-flame-50 text-flame-700 hover:border-flame-300' : 'btn-claro'}`}
+              >
+                {f.label} <span className="tabular-nums opacity-70">{numero(n)}</span>
+              </button>
+            );
+          })}
+          {filtrando && <button onClick={limpar} className="btn btn-nu btn-p shrink-0">Limpar</button>}
+        </div>
+        <p className="hidden lg:block ml-auto shrink-0 text-[13px] text-slate-500 tabular-nums">
+          {carregou ? <>{numero(abertos)} em aberto</> : 'Carregando…'}
+          {devido > 0 && <> · {numero(devido, reais(devido))} a receber</>}
+        </p>
       </div>
 
       {falha && (
-        <div role="alert" className="mx-4 sm:mx-6 mb-3 flex items-center gap-3 rounded-2xl bg-flame-50 border border-flame-100 px-4 py-2.5 text-sm font-medium text-flame-700">
+        <div role="alert" className="mx-3 md:mx-6 mb-3 flex items-center gap-3 rounded-2xl bg-flame-50 px-4 py-2.5 text-sm text-flame-700">
           <CloudOff size={16} className="shrink-0" />
           <span className="flex-1">{orders.length ? 'Sem conexão com o sistema. O quadro pode estar desatualizado.' : 'Não consegui carregar os pedidos.'}</span>
           <button onClick={() => load()} className="font-bold underline underline-offset-2">
@@ -329,21 +325,22 @@ export default function Board({ onAuthError }) {
         </div>
       )}
 
-      {celular ? (
+      {visao === 'lista' ? (
+        <ListaPedidos pedidos={visiveis} carregando={loading && !orders.length} filtrando={filtrando} emAndamento={emAndamento} onAbrir={abrir} onAvancar={avancar} onLote={emLote} onArquivar={arquivar} />
+      ) : celular ? (
         <>
-          <UpcomingDeliveries orders={orders} onOpen={abrir} />
-          <div className="px-4 pb-3 grid grid-cols-4 gap-1.5" role="tablist" aria-label="Etapas">
+          <div className="px-3 pb-3 grid grid-cols-4 gap-1.5" role="tablist" aria-label="Etapas">
             {colunas.map((col) => (
               <button
                 key={col.id}
                 role="tab"
                 aria-selected={etapa === col.id}
                 onClick={() => setEtapa(col.id)}
-                className={`min-h-14 rounded-2xl border px-1 text-[11px] font-bold leading-tight transition-colors ${
+                className={`min-h-14 rounded-2xl border px-1 text-xs leading-tight transition-colors ${
                   etapa === col.id ? 'bg-brand-600 text-white border-transparent' : 'bg-white text-slate-600 border-black/5'
                 }`}
               >
-                <span className="block text-base font-extrabold tabular-nums">{numero(col.cards.length)}</span>
+                <span className="block text-lg tabular-nums">{numero(col.cards.length)}</span>
                 {col.curto}
               </button>
             ))}
@@ -353,9 +350,9 @@ export default function Board({ onAuthError }) {
             .map((col) => (
               <div key={col.id} className="flex flex-col">
                 {col.id === 'entregue' && botaoArquivar}
-                <div className="px-4 pb-4 space-y-2.5">
+                <div className="px-3 pb-4 space-y-2.5">
                   {col.cards.map((order) => (
-                    <OrderCard key={order.id} order={order} onOpen={abrir} onAvancar={avancar} />
+                    <OrderCard key={order.id} order={order} onOpen={abrir} onAvancar={avancar} grande />
                   ))}
                   {vazio(col.cards)}
                 </div>
@@ -368,21 +365,21 @@ export default function Board({ onAuthError }) {
               ocupado.current += 1;
               arrastando.current = true;
             }} onDragEnd={onDragEnd}>
-            <div className="flex-1 min-h-[24rem] overflow-x-auto px-4 sm:px-6 pb-4">
+            <div className="flex-1 min-h-[24rem] overflow-x-auto px-3 md:px-6 pb-4">
               <div className="grid grid-cols-4 gap-4 min-w-[1040px] h-full">
                 {colunas.map((col) => (
-                  <div key={col.id} className="flex flex-col min-h-0 bg-black/[0.03] border border-black/5 rounded-3xl max-h-full">
-                    <div className="flex items-center gap-2 px-4 py-3.5">
-                      <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${col.color}`} />
-                      <h3 className="font-extrabold text-[13px] tracking-tight text-brand-950 truncate">{col.title}</h3>
-                      <span className={`text-[11px] font-extrabold px-2 py-0.5 rounded-full tabular-nums ${col.badge}`}>{numero(col.cards.length)}</span>
+                  <div key={col.id} className="flex flex-col min-h-0 bg-black/[0.03] border border-black/5 rounded-[1.5rem] max-h-full">
+                    <div className="flex items-center gap-2 px-4 pt-3.5 pb-3">
+                      <span className={`w-2 h-2 rounded-full shrink-0 ${col.color}`} />
+                      <h2 className="text-sm font-bold text-brand-950 truncate">{col.title}</h2>
+                      <span className="text-sm text-slate-500 tabular-nums">{numero(col.cards.length)}</span>
                       {col.whatsapp && (
                         <span title="Ao soltar um pedido aqui, o cliente recebe o aviso automático no WhatsApp" className="text-slate-400">
                           <MessageCircle size={13} />
                         </span>
                       )}
                       {col.cards.length > 0 && col.id !== 'entregue' && (
-                        <span className="ml-auto text-[11px] font-medium text-slate-400 tabular-nums whitespace-nowrap">{numero(soma(col.cards), reais(soma(col.cards)))}</span>
+                        <span className="ml-auto text-xs text-slate-500 tabular-nums whitespace-nowrap">{numero(soma(col.cards), reais(soma(col.cards)))}</span>
                       )}
                     </div>
                     {col.id === 'entregue' && botaoArquivar}
@@ -392,7 +389,7 @@ export default function Board({ onAuthError }) {
                           ref={provided.innerRef}
                           {...provided.droppableProps}
                           data-coluna={col.id}
-                          className={`flex-1 overflow-y-auto px-2.5 pb-2.5 space-y-2.5 rounded-b-3xl transition-colors ${
+                          className={`flex-1 overflow-y-auto px-2.5 pb-2.5 space-y-2.5 rounded-b-[1.5rem] transition-colors ${
                             snapshot.isDraggingOver ? 'bg-brand-100/60' : ''
                           }`}
                         >
@@ -406,7 +403,7 @@ export default function Board({ onAuthError }) {
                                   style={prov.draggableProps.style}
                                   onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && abrir(order)}
                                 >
-                                  <OrderCard order={order} dragging={snap.isDragging} onOpen={abrir} />
+                                  <OrderCard order={order} dragging={snap.isDragging} onOpen={abrir} onAvancar={avancar} />
                                 </div>
                               )}
                             </Draggable>
@@ -421,7 +418,6 @@ export default function Board({ onAuthError }) {
               </div>
             </div>
           </DragDropContext>
-          <UpcomingDeliveries orders={orders} onOpen={abrir} />
         </>
       )}
 
@@ -431,20 +427,24 @@ export default function Board({ onAuthError }) {
           onClose={() => {
             fechar();
             load({ silent: true }); // anexos incluídos dentro do pedido
+            atualizarPainel();
           }}
           onSaved={handleSaved}
           onMoved={(resultado) => {
             aplicar(resultado.order);
             avisarMovido(resultado);
+            atualizarPainel();
           }}
           onDeleted={(order) => {
             setModal(null);
             tirar(order.id);
+            atualizarPainel();
             toast(`Pedido ${order.order_number} excluído.`, 'info');
           }}
           onArchived={(order) => {
             setModal(null);
             tirar(order.id);
+            atualizarPainel();
             toast(`Pedido ${order.order_number} arquivado.`, 'info');
           }}
           onAuthError={onAuthError}

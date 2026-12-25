@@ -8,7 +8,7 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import { newDb } from 'pg-mem';
 
-const ROOT = '/Users/lucasmac/Desktop/sistema classul';
+const ROOT = decodeURIComponent(new URL('.', import.meta.url).pathname).replace(/\/$/, '');
 const { _setPoolForTests, setSettings, ensureSchema } = await import(`file://${ROOT}/lib/db.js`);
 
 const mem = newDb();

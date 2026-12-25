@@ -220,6 +220,8 @@ export const faturamentoApi = {
 };
 
 export const api = {
+  painel: () => request('/api/painel'),
+  listChats: () => request('/api/chats'),
   listOrders: (archived = false) => request(`/api/orders${archived ? '?archived=1' : ''}`),
   getOrder: (id) => request(`/api/orders/${id}`),
   createOrder: (data) => request('/api/orders', { method: 'POST', body: JSON.stringify(data) }),

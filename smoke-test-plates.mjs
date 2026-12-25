@@ -3,7 +3,7 @@ process.env.API_TOKEN = 'teste-token';
 
 import { newDb } from 'pg-mem';
 
-const ROOT = '/Users/lucasmac/Desktop/sistema classul';
+const ROOT = decodeURIComponent(new URL('.', import.meta.url).pathname).replace(/\/$/, '');
 const { _setPoolForTests, setSettings, ensureSchema, q } = await import(`file://${ROOT}/lib/db.js`);
 const mem = newDb();
 _setPoolForTests(new (mem.adapters.createPg()).Pool());

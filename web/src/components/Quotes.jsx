@@ -3,6 +3,8 @@ import {
   FileText, FileDown, Plus, Trash2, Package, Sparkles, ChevronDown, ChevronUp, LoaderCircle, RotateCcw, MessageSquareText, Users
 } from 'lucide-react';
 import { api } from '../api';
+import { confirmar } from '../confirmar';
+import { Abertura } from '../ui';
 import { useToast } from './Toast';
 import { buscarProdutos, useNavegacao, Realce } from '../productSearch';
 
@@ -10,17 +12,13 @@ import { buscarProdutos, useNavegacao, Realce } from '../productSearch';
 // itens escolhidos do catálogo de produtos da aba Notas (com o preço cadastrado),
 // prazo em botões e, se quiser, o Hermes lê uma conversa colada e preenche tudo.
 
-const label = 'block text-[10px] font-extrabold text-slate-400 uppercase tracking-widest mb-1.5';
-const input =
-  'w-full border-2 border-slate-200 rounded-xl px-3 py-2 text-sm font-medium outline-none transition-colors focus:border-brand-500 bg-white';
-const btn = 'inline-flex items-center justify-center gap-2 rounded-xl font-bold text-sm px-4 py-2.5 transition-colors disabled:opacity-50';
-const btnPrimary = `${btn} bg-brand-600 hover:bg-brand-700 text-white`;
-const btnGhost = `${btn} bg-white border-2 border-slate-200 text-slate-600 hover:border-brand-500 hover:text-brand-700`;
-const card = 'bg-white rounded-3xl border border-black/5 shadow-sm';
-const chip = (on) =>
-  `px-3 py-1.5 rounded-full text-xs font-bold border-2 transition-colors ${
-    on ? 'bg-brand-600 border-brand-600 text-white' : 'bg-white border-slate-200 text-slate-600 hover:border-brand-500 hover:text-brand-700'
-  }`;
+const label = 'rotulo';
+const input = 'campo';
+const btnPrimary = 'btn btn-tinta';
+const btnGhost = 'btn btn-claro';
+const card = 'cartao';
+const passo = 'text-[17px] font-bold text-brand-950';
+const chip = (on) => ({ type: 'button', className: 'opcao opcao-p', 'aria-pressed': Boolean(on) });
 
 const PRAZOS = ['3 dias úteis', '4 dias úteis', '5 dias úteis', '3 a 5 dias úteis', '10 a 15 dias úteis'];
 const APOS = ', após confirmar pedido de compra';
@@ -189,7 +187,7 @@ function ProdutoBusca({ produtos, onEscolher, onLivre, inputRef }) {
       {aberto && (
         <div className="absolute z-20 mt-1 w-full max-h-96 overflow-y-auto rounded-2xl border border-black/10 bg-white shadow-xl">
           {!texto && sugestoes.length > 0 && (
-            <div className="px-4 pt-2.5 pb-1 text-[10px] font-extrabold uppercase tracking-widest text-slate-400">Produtos de A a Z</div>
+            <div className="px-4 pt-2.5 pb-1 text-xs text-slate-500">Produtos de A a Z</div>
           )}
           {sugestoes.map((p, i) => (
             <button
@@ -398,8 +396,8 @@ export default function Quotes({ onAuthError }) {
     }
   };
 
-  const limpar = () => {
-    if (!window.confirm('Começar um orçamento novo? O atual será apagado da tela.')) return;
+  const limpar = async () => {
+    if (!(await confirmar('Começar um orçamento novo?\n\nO atual sai da tela.', { acao: 'Começar novo' }))) return;
     setForm(emptyForm());
     setPerguntas([]);
     setPdf(null);
@@ -409,16 +407,10 @@ export default function Quotes({ onAuthError }) {
   const prazoCustom = !PRAZOS.includes(form.prazo);
 
   return (
-    <div ref={rootRef} className="p-1 sm:p-2 space-y-4 max-w-5xl mx-auto pb-10">
-      <div className="flex flex-wrap items-end justify-between gap-3 px-1">
-        <div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-brand-950">Orçamento</h1>
-          <p className="text-sm font-medium text-slate-500">PDF no papel timbrado da Classul, igual ao da extensão do WhatsApp.</p>
-        </div>
-        <button className={btnGhost} onClick={limpar}>
-          <RotateCcw size={15} /> Novo orçamento
-        </button>
-      </div>
+    <div ref={rootRef} className="px-3 md:px-6 pb-10 space-y-4 max-w-5xl">
+      <Abertura acoes={<button className={btnGhost} onClick={limpar}><RotateCcw size={15} /> Novo orçamento</button>}>
+        O PDF sai no papel timbrado da Classul, igual ao da extensão do WhatsApp.
+      </Abertura>
 
       <LerConversa
         onError={onError}
@@ -449,10 +441,10 @@ export default function Quotes({ onAuthError }) {
       )}
 
       <div className={`${card} p-5 sm:p-6 space-y-4`}>
-        <h3 className={label}>1 · Para quem</h3>
+        <h3 className={passo}>Para quem</h3>
         <div className="grid sm:grid-cols-[2fr_1fr] gap-3">
           <div>
-            <label className={label}>Destinatário — sai como "À …"</label>
+            <label className={label}>Destinatário (sai como "À …")</label>
             <input
               data-field="destinatario"
               list="quote-clientes"
@@ -481,7 +473,7 @@ export default function Quotes({ onAuthError }) {
 
       <div className={`${card} p-5 sm:p-6 space-y-4`}>
         <div className="flex items-center justify-between gap-3">
-          <h3 className={label + ' mb-0'}>2 · Itens</h3>
+          <h3 className={passo}>Itens</h3>
           <button className="text-xs font-bold text-brand-700 hover:underline inline-flex items-center gap-1" onClick={() => addLivre()}>
             <Plus size={13} /> Item livre
           </button>
@@ -498,7 +490,7 @@ export default function Quotes({ onAuthError }) {
               return (
                 <div key={it._k} className="rounded-2xl border-2 border-slate-100 p-3 sm:p-4">
                   <div className="flex items-center justify-between mb-2">
-                    <span className="text-[11px] font-extrabold text-slate-400 uppercase tracking-widest">Item {i + 1}</span>
+                    <span className="text-[13px] text-slate-500">Item {i + 1}</span>
                     <button
                       className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-flame-600 hover:bg-flame-50"
                       title="Tirar item"
@@ -555,7 +547,7 @@ export default function Quotes({ onAuthError }) {
               );
             })}
             <div className="flex items-center justify-end gap-3 pt-1">
-              <span className="text-xs font-bold text-slate-400 uppercase tracking-widest">Total</span>
+              <span className="text-[13px] text-slate-500">Total</span>
               <span className="text-xl font-extrabold text-brand-950">{brl(total)}</span>
               {semValor && <span className="text-[11px] font-semibold text-slate-400">+ itens a combinar</span>}
             </div>
@@ -564,17 +556,17 @@ export default function Quotes({ onAuthError }) {
       </div>
 
       <div className={`${card} p-5 sm:p-6 space-y-5`}>
-        <h3 className={label}>3 · Condições</h3>
+        <h3 className={passo}>Condições</h3>
 
         <div>
           <label className={label}>Prazo de produção</label>
           <div className="flex flex-wrap gap-2">
             {PRAZOS.map((p) => (
-              <button key={p} className={chip(form.prazo === p)} onClick={() => set({ prazo: p })}>
+              <button key={p} {...chip(form.prazo === p)} onClick={() => set({ prazo: p })}>
                 {p}
               </button>
             ))}
-            <button className={chip(prazoCustom)} onClick={() => !prazoCustom && set({ prazo: '' })}>
+            <button {...chip(prazoCustom)} onClick={() => !prazoCustom && set({ prazo: '' })}>
               Outro
             </button>
           </div>
@@ -593,7 +585,7 @@ export default function Quotes({ onAuthError }) {
             <label className={label}>Entrega</label>
             <div className="flex flex-wrap gap-2 mb-2">
               {ENTREGAS.map((p) => (
-                <button key={p} className={chip(form.entrega === p)} onClick={() => set({ entrega: p })}>
+                <button key={p} {...chip(form.entrega === p)} onClick={() => set({ entrega: p })}>
                   Retirada pelo cliente
                 </button>
               ))}
@@ -604,7 +596,7 @@ export default function Quotes({ onAuthError }) {
             <label className={label}>Validade</label>
             <div className="flex flex-wrap gap-2 mb-2">
               {VALIDADES.map((p) => (
-                <button key={p} className={chip(form.validade === p)} onClick={() => set({ validade: p })}>
+                <button key={p} {...chip(form.validade === p)} onClick={() => set({ validade: p })}>
                   {p.toLowerCase()}
                 </button>
               ))}

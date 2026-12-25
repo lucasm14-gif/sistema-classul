@@ -243,10 +243,10 @@ completas estão em `output/hermes-skill/ATENDENTE-CLASSUL.md`.
 Responda com `enviar_mensagem`, `enviar_foto` e `enviar_arquivo`. Tudo fica gravado, e
 `historico_conversa` devolve a conversa.
 
-O **observador de conversas** (aba Recebidos) continua igual: ele só escuta e nunca responde.
+O **observador de conversas** (Atendimento, Conversas) continua igual: ele só escuta e nunca responde.
 O webhook da Evolution continua apontando para `/api/bot/webhook`.
 
-### Conversas de teste (aba Testar atendente)
+### Conversas de teste (Atendimento, Simulador)
 
 O Lucas finge ser cliente numa conversa falsa.
 
@@ -294,7 +294,7 @@ consulta `GET /claude/tarefa/ID` a cada 4 s.
   ("criar a arte com o logo"). O sistema troca esses termos por neutros antes de mandar, mas o
   certo é a VPS respeitar `"modo": "texto"` e nunca gerar imagem nesse caso.
 
-## 6. Agentes (aba Agentes do sistema)
+## 6. Agentes (Atendimento, Hermes)
 
 Cada agente é um chat no estilo WhatsApp entre o Hermes e o Lucas, dentro do sistema. Vêm
 seis prontos — `artes`, `notas`, `duvidas`, `pendencias`, `orcamentos`, `descontos` — e o Hermes cria

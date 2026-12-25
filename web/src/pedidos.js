@@ -24,6 +24,7 @@ export const FILTROS = [
     label: 'Próximos 7 dias',
     teste: (o) => aberto(o) && Boolean(o.due_date) && o.due_date >= todayISO() && o.due_date <= addDaysISO(todayISO(), 7)
   },
+  { id: 'sem-data', label: 'Sem data', teste: (o) => aberto(o) && !o.due_date },
   { id: 'receber', label: 'Não quitados', teste: (o) => !quitado(o) },
   { id: 'sem-nf', label: 'Entregues sem NF', teste: (o) => !aberto(o) && !o.has_invoice }
 ];

@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  Server,
-  KeyRound,
+    KeyRound,
   Copy,
   RefreshCw,
   LoaderCircle,
@@ -12,14 +11,14 @@ import {
   ChevronDown
 } from 'lucide-react';
 import { api } from '../api';
+import { confirmar } from '../confirmar';
 import { useToast } from './Toast';
 
-const label = 'block text-[10px] font-extrabold text-slate-400 uppercase tracking-widest mb-2';
-const input =
-  'w-full border-2 border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-medium outline-none transition-colors focus:border-brand-500 bg-white';
+const label = 'rotulo';
+const input = 'campo';
 
 const MOTORES = [
-  { id: 'hermes', titulo: 'Atendente novo (Hermes)', ajuda: 'As mensagens vão para o Hermes, que responde e chama você pela aba Agentes.' },
+  { id: 'hermes', titulo: 'Atendente novo (Hermes)', ajuda: 'As mensagens vão para o Hermes, que responde e chama você pela Fila do Atendimento.' },
   { id: 'off', titulo: 'Ninguém', ajuda: 'Nenhum bot responde. Só atendimento humano.' }
 ];
 
@@ -74,7 +73,7 @@ export default function HermesSettings({ onAuthError }) {
   };
 
   const trocarChave = async () => {
-    if (!window.confirm('Gerar uma chave nova? O Hermes para de acessar o sistema até você colar a nova chave nele.'))
+    if (!(await confirmar('Gerar uma chave nova?\n\nO Hermes para de acessar o sistema até você colar a nova chave nele.', { acao: 'Gerar chave', perigo: true })))
       return;
     setBusy('token');
     try {
@@ -103,27 +102,24 @@ export default function HermesSettings({ onAuthError }) {
   };
 
   return (
-    <section className="bg-white rounded-3xl shadow-sm border border-black/5 p-6 sm:p-7">
-      <h3 className="font-extrabold tracking-tight text-brand-950 mb-1 flex items-center gap-2">
-        <span className="w-8 h-8 rounded-xl bg-brand-100 text-brand-700 flex items-center justify-center">
-          <Server size={15} />
-        </span>
+    <section className="cartao p-5 sm:p-7">
+      <h3 className="text-[17px] font-bold text-brand-950 mb-1 flex items-center gap-2">
         Hermes (bot na VPS)
         <button
           onClick={() => salvar({ enabled: !cfg.enabled }, cfg.enabled ? 'Conexão desligada.' : 'Conexão ligada!')}
           className={`ml-auto w-11 h-6 rounded-full transition-colors relative ${
-            cfg.enabled ? 'bg-brand-500' : 'bg-slate-300'
+            cfg.enabled ? 'bg-verde-500' : 'bg-slate-300'
           }`}
           title={cfg.enabled ? 'Ligado' : 'Desligado'}
         >
           <span
-            className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all ${
+            className={`absolute top-0.5 w-5 h-5 rounded-full bg-[#fff] shadow transition-all ${
               cfg.enabled ? 'left-[22px]' : 'left-0.5'
             }`}
           />
         </button>
       </h3>
-      <p className="text-xs font-medium text-slate-400 mb-5">
+      <p className="text-[13px] text-slate-500 mb-5">
         Dá ao Hermes controle do sistema: ele lê e cria pedidos, consulta clientes, manda WhatsApp e recebe um aviso
         sempre que algo muda aqui. Enquanto estiver desligado, a chave não vale para nada.
       </p>
@@ -137,19 +133,19 @@ export default function HermesSettings({ onAuthError }) {
             <button
               onClick={() => copiar(cfg.token, 'Chave')}
               title="Copiar chave"
-              className="shrink-0 px-3 rounded-xl border-2 border-slate-200 text-slate-500 hover:text-brand-700 hover:border-brand-400 transition-colors"
+              className="btn btn-claro !px-3.5"
             >
               <Copy size={15} />
             </button>
             <button
               onClick={trocarChave}
               title="Gerar chave nova"
-              className="shrink-0 px-3 rounded-xl border-2 border-slate-200 text-slate-500 hover:text-flame-600 hover:border-flame-400 transition-colors"
+              className="btn btn-claro !px-3.5"
             >
               {busy === 'token' ? <LoaderCircle size={15} className="animate-spin" /> : <RefreshCw size={15} />}
             </button>
           </div>
-          <p className="text-[11px] font-medium text-slate-400 mt-1.5 flex items-center gap-1">
+          <p className="text-xs text-slate-500 mt-1.5 flex items-center gap-1">
             <KeyRound size={11} /> O Hermes manda ela em <span className="font-mono">Authorization: Bearer …</span> — e o
             sistema assina os avisos com ela.
           </p>
@@ -162,7 +158,7 @@ export default function HermesSettings({ onAuthError }) {
             <button
               onClick={() => copiar(cfg.base_url, 'Endereço')}
               title="Copiar endereço"
-              className="shrink-0 px-3 rounded-xl border-2 border-slate-200 text-slate-500 hover:text-brand-700 hover:border-brand-400 transition-colors"
+              className="btn btn-claro !px-3.5"
             >
               <Copy size={15} />
             </button>
@@ -182,13 +178,13 @@ export default function HermesSettings({ onAuthError }) {
             <button
               onClick={testar}
               disabled={busy === 'test'}
-              className="shrink-0 flex items-center gap-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-extrabold px-5 rounded-xl transition-colors disabled:opacity-60"
+              className="btn btn-tinta shrink-0"
             >
               {busy === 'test' ? <LoaderCircle size={15} className="animate-spin" /> : <Radio size={15} />}
               Testar
             </button>
           </div>
-          <p className="text-[11px] font-medium text-slate-400 mt-1.5">
+          <p className="text-xs text-slate-500 mt-1.5">
             URL que o Hermes expõe na VPS. É nela que chegam os avisos de pedido criado, mudança de etapa, lead novo e —
             se ele estiver no comando — as mensagens dos clientes.
           </p>
@@ -214,7 +210,7 @@ export default function HermesSettings({ onAuthError }) {
               placeholder={cfg.ai_key_set ? 'Chave salva — digite para trocar' : 'Chave (Bearer) da rota do Hermes'}
             />
           </div>
-          <p className="text-[11px] font-medium text-slate-400 mt-1.5">
+          <p className="text-xs text-slate-500 mt-1.5">
             O botão de orçamento da extensão manda as últimas 20 mensagens da conversa para esta rota; o Hermes lê com a
             assinatura da OpenAI e devolve itens e valores. Vazio = rota padrão do Hermes.
           </p>
@@ -242,7 +238,7 @@ export default function HermesSettings({ onAuthError }) {
               >
                 {m.titulo}
               </span>
-              <span className="block text-[11px] font-medium text-slate-400 mt-0.5 leading-snug">{m.ajuda}</span>
+              <span className="block text-xs text-slate-500 mt-0.5 leading-snug">{m.ajuda}</span>
             </button>
           ))}
         </div>
@@ -263,7 +259,7 @@ export default function HermesSettings({ onAuthError }) {
             {cfg.tools.map((t) => (
               <div key={t.name} className="p-2.5 rounded-xl bg-black/[0.03]">
                 <span className="block text-xs font-extrabold text-brand-900 font-mono">{t.name}</span>
-                <span className="block text-[11px] font-medium text-slate-400 leading-snug mt-0.5">
+                <span className="block text-xs text-slate-500 leading-snug mt-0.5">
                   {t.description}
                 </span>
               </div>

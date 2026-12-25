@@ -1,13 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Sparkles, KeyRound, Copy, RefreshCw, LoaderCircle } from 'lucide-react';
+import { KeyRound, Copy, RefreshCw, LoaderCircle } from 'lucide-react';
 import { api } from '../api';
+import { confirmar } from '../confirmar';
 import { useToast } from './Toast';
 
-const label = 'block text-[10px] font-extrabold text-slate-400 uppercase tracking-widest mb-2';
-const input =
-  'w-full border-2 border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-medium outline-none transition-colors focus:border-brand-500 bg-white';
+const label = 'rotulo';
+const input = 'campo';
 const btn =
-  'shrink-0 px-3 rounded-xl border-2 border-slate-200 text-slate-500 hover:text-brand-700 hover:border-brand-400 transition-colors';
+  'btn btn-claro !px-3.5';
 
 // Muse (agente da Meta): usa as mesmas ferramentas do Hermes, com chave própria.
 export default function MuseSettings({ onAuthError }) {
@@ -51,8 +51,8 @@ export default function MuseSettings({ onAuthError }) {
     }
   };
 
-  const trocarChave = () => {
-    if (!window.confirm('Gerar uma chave nova? O Muse para de acessar o sistema até você colar a nova chave nele.')) return;
+  const trocarChave = async () => {
+    if (!(await confirmar('Gerar uma chave nova?\n\nO Muse para de acessar o sistema até você colar a nova chave nele.', { acao: 'Gerar chave', perigo: true }))) return;
     run('token', api.museRotateToken, 'Chave nova gerada. Cole no Muse.');
   };
 
@@ -69,27 +69,24 @@ export default function MuseSettings({ onAuthError }) {
   );
 
   return (
-    <section className="bg-white rounded-3xl shadow-sm border border-black/5 p-6 sm:p-7">
-      <h3 className="font-extrabold tracking-tight text-brand-950 mb-1 flex items-center gap-2">
-        <span className="w-8 h-8 rounded-xl bg-brand-100 text-brand-700 flex items-center justify-center">
-          <Sparkles size={15} />
-        </span>
+    <section className="cartao p-5 sm:p-7">
+      <h3 className="text-[17px] font-bold text-brand-950 mb-1 flex items-center gap-2">
         Muse (agente da Meta)
         <button
           onClick={() =>
             run('save', () => api.museSaveConfig({ enabled: !cfg.enabled }), cfg.enabled ? 'Muse desligado.' : 'Muse ligado!')
           }
-          className={`ml-auto w-11 h-6 rounded-full transition-colors relative ${cfg.enabled ? 'bg-brand-500' : 'bg-slate-300'}`}
+          className={`ml-auto w-11 h-6 rounded-full transition-colors relative ${cfg.enabled ? 'bg-verde-500' : 'bg-slate-300'}`}
           title={cfg.enabled ? 'Ligado' : 'Desligado'}
         >
           <span
-            className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all ${
+            className={`absolute top-0.5 w-5 h-5 rounded-full bg-[#fff] shadow transition-all ${
               cfg.enabled ? 'left-[22px]' : 'left-0.5'
             }`}
           />
         </button>
       </h3>
-      <p className="text-xs font-medium text-slate-400 mb-5">
+      <p className="text-[13px] text-slate-500 mb-5">
         Dá ao Muse as mesmas ferramentas do Hermes, com uma chave só dele. O que ele faz aparece no registro do Hermes
         com o prefixo “Muse ·”. Enquanto estiver desligado, a chave não vale para nada — e desligar não afeta o Hermes.
       </p>
@@ -105,12 +102,12 @@ export default function MuseSettings({ onAuthError }) {
             <button
               onClick={trocarChave}
               title="Gerar chave nova"
-              className="shrink-0 px-3 rounded-xl border-2 border-slate-200 text-slate-500 hover:text-flame-600 hover:border-flame-400 transition-colors"
+              className="btn btn-claro !px-3.5"
             >
               {busy === 'token' ? <LoaderCircle size={15} className="animate-spin" /> : <RefreshCw size={15} />}
             </button>
           </div>
-          <p className="text-[11px] font-medium text-slate-400 mt-1.5 flex items-center gap-1">
+          <p className="text-xs text-slate-500 mt-1.5 flex items-center gap-1">
             <KeyRound size={11} /> O Muse manda ela em <span className="font-mono">Authorization: Bearer …</span>
           </p>
         </div>

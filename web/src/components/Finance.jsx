@@ -22,6 +22,7 @@ import {
   ExternalLink
 } from 'lucide-react';
 import { api, FinanceLockError, getFinanceToken, setFinanceToken } from '../api';
+import { confirmar, perguntar } from '../confirmar';
 import { useToast } from './Toast';
 
 const fmtBRL = (n) =>
@@ -74,7 +75,7 @@ function PinScreen({ mode, onDone, toast }) {
         <h2 className="text-xl font-extrabold tracking-tight text-brand-950">
           {creating ? 'Criar senha das finanças' : 'Finanças bloqueadas'}
         </h2>
-        <p className="text-xs font-medium text-slate-400 mt-1 mb-6">
+        <p className="text-[13px] text-slate-500 mt-1 mb-6">
           {creating
             ? 'Defina um PIN para proteger esta aba. Será pedido sempre que abrir.'
             : 'Digite o PIN para ver seus saldos e gráficos.'}
@@ -148,7 +149,7 @@ function CredentialsForm({ onSaved, toast }) {
     <div className="max-w-lg mx-auto animate-fade-up">
       <div className="bg-white rounded-3xl border border-black/5 shadow-sm p-7">
         <h2 className="text-lg font-extrabold tracking-tight text-brand-950 mb-1">Conectar ao Open Finance</h2>
-        <p className="text-xs font-medium text-slate-400 mb-5">
+        <p className="text-[13px] text-slate-500 mb-5">
           Use o <b>Meu Pluggy</b> (gratuito para uso pessoal). Crie sua conta, gere as credenciais e cole abaixo.
         </p>
         <ol className="text-sm text-slate-600 space-y-2 mb-6 list-decimal list-inside">
@@ -169,7 +170,7 @@ function CredentialsForm({ onSaved, toast }) {
         </ol>
         <form onSubmit={save} className="space-y-3">
           <div>
-            <label className="text-[11px] font-extrabold uppercase tracking-widest text-slate-400">Client ID</label>
+            <label className="text-xs text-slate-500">Client ID</label>
             <input
               value={clientId}
               onChange={(e) => setClientId(e.target.value)}
@@ -178,7 +179,7 @@ function CredentialsForm({ onSaved, toast }) {
             />
           </div>
           <div>
-            <label className="text-[11px] font-extrabold uppercase tracking-widest text-slate-400">Client Secret</label>
+            <label className="text-xs text-slate-500">Client Secret</label>
             <input
               type="password"
               value={secret}
@@ -281,7 +282,7 @@ function StatTile({ icon: Icon, label, value, sub, tone = 'brand', extra, bar })
         <span className={`w-8 h-8 rounded-xl flex items-center justify-center ${tones[tone]}`}>
           <Icon size={15} />
         </span>
-        <p className="text-[11px] font-extrabold text-slate-400 uppercase tracking-widest truncate">{label}</p>
+        <p className="text-[13px] text-slate-500 truncate">{label}</p>
         {extra && <span className="ml-auto shrink-0">{extra}</span>}
       </div>
       <p className="text-2xl font-extrabold tracking-tight text-brand-950 leading-none">{value}</p>
@@ -303,7 +304,7 @@ function ExpenseChart({ series }) {
       <div className="flex items-start justify-between gap-4 mb-5 flex-wrap">
         <div>
           <h3 className="font-extrabold tracking-tight text-brand-950">Gastos por dia</h3>
-          <p className="text-xs font-medium text-slate-400">Últimos {series.length} dias · contas + cartões</p>
+          <p className="text-[13px] text-slate-500">Últimos {series.length} dias · contas + cartões</p>
         </div>
         <div className="text-right">
           {active ? (
@@ -418,7 +419,7 @@ function Dashboard({ status, onLock, onReload, toast }) {
   };
 
   const removeItem = async (itemId) => {
-    if (!confirm('Remover esta conexão? Os dados dela somem do painel.')) return;
+    if (!(await confirmar('Remover esta conexão?\n\nOs dados dela somem do painel.', { acao: 'Remover', perigo: true }))) return;
     try {
       await api.financeRemoveItem(itemId);
       setBank('all');
@@ -430,7 +431,7 @@ function Dashboard({ status, onLock, onReload, toast }) {
   };
 
   const renameItem = async (c) => {
-    const label = prompt('Nome do banco desta conexão:', c.label || c.name);
+    const label = await perguntar('Nome deste banco', { valor: c.label || c.name });
     if (label === null) return;
     try {
       await api.financeRenameItem(c.item_id, label.trim());
@@ -478,7 +479,7 @@ function Dashboard({ status, onLock, onReload, toast }) {
             <Landmark size={26} />
           </span>
           <h2 className="text-lg font-extrabold tracking-tight text-brand-950">Conecte seu primeiro banco</h2>
-          <p className="text-sm font-medium text-slate-400 mt-1 mb-6">
+          <p className="text-sm text-slate-500 mt-1 mb-6">
             Abra o Open Finance, escolha seu banco e autorize. Depois puxamos saldos, cartões e gastos aqui.
           </p>
           <button
@@ -493,7 +494,7 @@ function Dashboard({ status, onLock, onReload, toast }) {
     );
   }
 
-  if (!data) return <p className="p-6 text-sm font-medium text-slate-400">Carregando finanças…</p>;
+  if (!data) return <p className="p-6 text-sm text-slate-500">Carregando finanças…</p>;
 
   // Recorte ativo: consolidado ou de uma instituição. Todo o painel abaixo lê daqui.
   const view = (bank !== 'all' && data.by_connector?.[bank]) || data.total;
@@ -502,12 +503,11 @@ function Dashboard({ status, onLock, onReload, toast }) {
   const assetTotal = Math.max(view.bank_total + view.invest_total, 1);
 
   return (
-    <div className="p-4 sm:p-6 max-w-5xl mx-auto space-y-5 overflow-y-auto h-full animate-fade-up">
+    <div className="px-3 md:px-6 pb-8 space-y-4">
       {/* Cabeçalho + ações */}
       <div className="flex items-center gap-2 flex-wrap">
         <div>
-          <h2 className="text-xl font-extrabold tracking-tight text-brand-950">Minhas finanças</h2>
-          <p className="text-xs font-medium text-slate-400">
+          <p className="text-[13px] text-slate-500">
             {scope ? `Filtrando por ${scope.name}` : 'Consolidado via Open Finance (Pluggy)'}
           </p>
         </div>
@@ -521,7 +521,7 @@ function Dashboard({ status, onLock, onReload, toast }) {
           </button>
           <button
             onClick={() => openConnect(null)}
-            className="inline-flex items-center gap-1.5 rounded-full bg-brand-600 hover:bg-brand-700 text-white font-bold text-xs px-3 py-2 transition-colors"
+            className="btn btn-tinta btn-p"
           >
             <Plus size={14} /> Banco
           </button>
@@ -579,7 +579,7 @@ function Dashboard({ status, onLock, onReload, toast }) {
       <section className="bg-white rounded-3xl border border-black/5 shadow-sm p-6 sm:p-7">
         <div className="flex items-start justify-between gap-4 flex-wrap">
           <div className="min-w-0">
-            <p className="text-[11px] font-extrabold text-slate-400 uppercase tracking-widest mb-2">
+            <p className="text-[13px] text-slate-500 mb-2">
               Patrimônio líquido{scope ? ` · ${scope.name}` : ''}
             </p>
             <p className="text-4xl font-extrabold tracking-tight text-brand-950 leading-none">{fmtBRL(view.net_worth)}</p>
@@ -637,10 +637,7 @@ function Dashboard({ status, onLock, onReload, toast }) {
       <div className="grid gap-5 lg:grid-cols-3">
         <section className="bg-white rounded-3xl border border-black/5 shadow-sm p-6">
           <div className="flex items-center gap-2 mb-4">
-            <span className="w-8 h-8 rounded-xl bg-brand-100 text-brand-700 flex items-center justify-center">
-              <Landmark size={15} />
-            </span>
-            <p className="text-[11px] font-extrabold text-slate-400 uppercase tracking-widest">Contas bancárias</p>
+            <p className="text-[13px] text-slate-500">Contas bancárias</p>
           </div>
           <p className="text-2xl font-extrabold tracking-tight text-brand-700 leading-none mb-5">
             {fmtBRL(view.bank_total)}
@@ -657,7 +654,7 @@ function Dashboard({ status, onLock, onReload, toast }) {
                       <BankLogo src={b.image} name={b.name} />
                       <div className="flex-1 min-w-0">
                         <p className="font-bold text-brand-950 text-sm truncate">{b.name}</p>
-                        <p className="text-[11px] font-medium text-slate-400">
+                        <p className="text-xs text-slate-500">
                           {b.count} conta{b.count !== 1 ? 's' : ''} · {(b.share * 100).toFixed(1)}%
                         </p>
                       </div>
@@ -676,7 +673,7 @@ function Dashboard({ status, onLock, onReload, toast }) {
                         </span>
                         <div className="flex-1 min-w-0">
                           <p className="font-bold text-brand-950 text-sm truncate">{a.name}</p>
-                          {a.number && <p className="text-[11px] font-medium text-slate-400">{a.number}</p>}
+                          {a.number && <p className="text-xs text-slate-500">{a.number}</p>}
                         </div>
                         <span className="font-extrabold text-brand-700 text-sm">{fmtBRL(a.balance)}</span>
                       </div>
@@ -684,7 +681,7 @@ function Dashboard({ status, onLock, onReload, toast }) {
                     </div>
                   ))}
             {(bank === 'all' ? view.banks : view.accounts.filter((a) => a.type !== 'CREDIT')).length === 0 && (
-              <p className="text-sm font-medium text-slate-400 text-center py-4">Nenhuma conta.</p>
+              <p className="text-sm text-slate-500 text-center py-4">Nenhuma conta.</p>
             )}
           </div>
         </section>
@@ -694,7 +691,7 @@ function Dashboard({ status, onLock, onReload, toast }) {
             <span className="w-8 h-8 rounded-xl bg-flame-50 text-flame-700 flex items-center justify-center">
               <CreditCard size={15} />
             </span>
-            <p className="text-[11px] font-extrabold text-slate-400 uppercase tracking-widest">Cartões de crédito</p>
+            <p className="text-[13px] text-slate-500">Cartões de crédito</p>
           </div>
           <p className="text-2xl font-extrabold tracking-tight text-flame-700 leading-none mb-3">
             {fmtBRL(view.credit_owed)}
@@ -714,7 +711,7 @@ function Dashboard({ status, onLock, onReload, toast }) {
                 <BankLogo src={c.image} name={c.connector} size="w-8 h-8" />
                 <div className="flex-1 min-w-0">
                   <p className="font-bold text-brand-950 text-sm truncate">{c.name}</p>
-                  <p className="text-[11px] font-medium text-slate-400 truncate">
+                  <p className="text-xs text-slate-500 truncate">
                     {c.number || c.connector}
                     {c.due_date && ` · vence ${dateBR(c.due_date)}`}
                   </p>
@@ -723,17 +720,14 @@ function Dashboard({ status, onLock, onReload, toast }) {
               </div>
             ))}
             {(view.cards || []).length === 0 && (
-              <p className="text-sm font-medium text-slate-400 text-center py-4">Nenhum cartão.</p>
+              <p className="text-sm text-slate-500 text-center py-4">Nenhum cartão.</p>
             )}
           </div>
         </section>
 
         <section className="bg-white rounded-3xl border border-black/5 shadow-sm p-6">
           <div className="flex items-center gap-2 mb-4">
-            <span className="w-8 h-8 rounded-xl bg-brand-100 text-brand-700 flex items-center justify-center">
-              <TrendingUp size={15} />
-            </span>
-            <p className="text-[11px] font-extrabold text-slate-400 uppercase tracking-widest">Investimentos</p>
+            <p className="text-[13px] text-slate-500">Investimentos</p>
             <div className="ml-auto flex rounded-full bg-black/[0.04] p-0.5 text-[10px] font-extrabold">
               <button
                 onClick={() => setInvView('class')}
@@ -771,7 +765,7 @@ function Dashboard({ status, onLock, onReload, toast }) {
               </div>
             ))}
             {(invRows || []).length === 0 && (
-              <p className="text-sm font-medium text-slate-400 text-center py-4">Sem investimentos.</p>
+              <p className="text-sm text-slate-500 text-center py-4">Sem investimentos.</p>
             )}
           </div>
         </section>
@@ -781,11 +775,11 @@ function Dashboard({ status, onLock, onReload, toast }) {
       <div className="grid gap-5 lg:grid-cols-2">
         <section className="bg-white rounded-3xl border border-black/5 shadow-sm overflow-hidden">
           <div className="px-6 py-4 border-b border-black/5 flex items-center justify-between">
-            <h3 className="font-extrabold tracking-tight text-brand-950 text-sm">Gastos por categoria (mês)</h3>
+            <h3 className="text-[15px] font-bold text-brand-950">Gastos por categoria (mês)</h3>
             <span className="text-[11px] font-bold text-slate-400">{fmtBRL(view.month_expense)}</span>
           </div>
           {(view.categories || []).length === 0 ? (
-            <p className="px-6 py-8 text-sm font-medium text-slate-400 text-center">Sem gastos no mês ainda.</p>
+            <p className="px-6 py-8 text-sm text-slate-500 text-center">Sem gastos no mês ainda.</p>
           ) : (
             <div className="divide-y divide-black/5">
               {view.categories.map((c) => (
@@ -804,10 +798,10 @@ function Dashboard({ status, onLock, onReload, toast }) {
 
         <section className="bg-white rounded-3xl border border-black/5 shadow-sm overflow-hidden">
           <div className="px-6 py-4 border-b border-black/5">
-            <h3 className="font-extrabold tracking-tight text-brand-950 text-sm">Contas a pagar (cartões)</h3>
+            <h3 className="text-[15px] font-bold text-brand-950">Contas a pagar (cartões)</h3>
           </div>
           {(view.upcoming || []).length === 0 ? (
-            <p className="px-6 py-8 text-sm font-medium text-slate-400 text-center">Nenhuma fatura em aberto.</p>
+            <p className="px-6 py-8 text-sm text-slate-500 text-center">Nenhuma fatura em aberto.</p>
           ) : (
             <div className="divide-y divide-black/5">
               {view.upcoming.map((u, i) => (
@@ -815,7 +809,7 @@ function Dashboard({ status, onLock, onReload, toast }) {
                   <CalendarClock size={15} className="text-flame-600 shrink-0" />
                   <div className="flex-1 min-w-0">
                     <p className="font-bold text-brand-950 truncate">{u.connector}</p>
-                    <p className="text-[11px] font-medium text-slate-400 truncate">{u.name}</p>
+                    <p className="text-xs text-slate-500 truncate">{u.name}</p>
                   </div>
                   {u.due_date && (
                     <span className="text-[11px] font-bold text-slate-400 shrink-0">vence {dateBR(u.due_date)}</span>
@@ -831,7 +825,7 @@ function Dashboard({ status, onLock, onReload, toast }) {
       {/* Contas e cartões (lista completa do recorte) */}
       <section className="bg-white rounded-3xl border border-black/5 shadow-sm overflow-hidden">
         <div className="px-6 py-4 border-b border-black/5 flex items-center justify-between">
-          <h3 className="font-extrabold tracking-tight text-brand-950 text-sm">Contas e cartões</h3>
+          <h3 className="text-[15px] font-bold text-brand-950">Contas e cartões</h3>
           <span className="text-[11px] font-bold text-slate-400">{(view.accounts || []).length} no total</span>
         </div>
         <div className="divide-y divide-black/5">
@@ -842,7 +836,7 @@ function Dashboard({ status, onLock, onReload, toast }) {
                 <BankLogo src={a.connector_image} name={a.connector} size="w-8 h-8" />
                 <div className="flex-1 min-w-0">
                   <p className="font-bold text-brand-950 truncate">{a.name}</p>
-                  <p className="text-[11px] font-medium text-slate-400 truncate flex items-center gap-1">
+                  <p className="text-xs text-slate-500 truncate flex items-center gap-1">
                     <Icon size={11} /> {a.connector}
                     {a.number ? ` · ${a.number}` : ''}
                   </p>
@@ -859,11 +853,11 @@ function Dashboard({ status, onLock, onReload, toast }) {
       {/* Lançamentos */}
       <section className="bg-white rounded-3xl border border-black/5 shadow-sm overflow-hidden">
         <div className="px-6 py-4 border-b border-black/5 flex items-center justify-between">
-          <h3 className="font-extrabold tracking-tight text-brand-950 text-sm">Últimos lançamentos</h3>
+          <h3 className="text-[15px] font-bold text-brand-950">Últimos lançamentos</h3>
           {scope && <span className="text-[11px] font-bold text-brand-600">{scope.name}</span>}
         </div>
         {(view.recent || []).length === 0 ? (
-          <p className="px-6 py-8 text-sm font-medium text-slate-400 text-center">Sem lançamentos no período.</p>
+          <p className="px-6 py-8 text-sm text-slate-500 text-center">Sem lançamentos no período.</p>
         ) : (
           <div className="divide-y divide-black/5">
             {view.recent.map((t) => (
@@ -875,12 +869,12 @@ function Dashboard({ status, onLock, onReload, toast }) {
                 )}
                 <div className="flex-1 min-w-0">
                   <p className="font-bold text-brand-950 truncate">{t.description}</p>
-                  <p className="text-[11px] font-medium text-slate-400 truncate">
+                  <p className="text-xs text-slate-500 truncate">
                     {t.connector} · {t.account}
                     {t.category ? ` · ${t.category}` : ''}
                   </p>
                 </div>
-                <span className="text-[11px] font-medium text-slate-400 shrink-0">{dateBR(t.date)}</span>
+                <span className="text-xs text-slate-500 shrink-0">{dateBR(t.date)}</span>
                 <span
                   className={`font-extrabold text-xs w-20 text-right shrink-0 ${
                     t.direction === 'in' ? 'text-brand-700' : 'text-flame-700'
@@ -898,7 +892,7 @@ function Dashboard({ status, onLock, onReload, toast }) {
       {/* Conexões */}
       <section className="bg-white rounded-3xl border border-black/5 shadow-sm overflow-hidden">
         <div className="px-6 py-4 border-b border-black/5">
-          <h3 className="font-extrabold tracking-tight text-brand-950 text-sm">Conexões</h3>
+          <h3 className="text-[15px] font-bold text-brand-950">Conexões</h3>
         </div>
         <div className="divide-y divide-black/5">
           {data.connectors.map((c) => (
@@ -906,7 +900,7 @@ function Dashboard({ status, onLock, onReload, toast }) {
               <BankLogo src={c.image} name={c.name} size="w-8 h-8" />
               <div className="flex-1 min-w-0">
                 <p className="font-bold text-brand-950 truncate">{c.name}</p>
-                <p className="text-[11px] font-medium text-slate-400 truncate">
+                <p className="text-xs text-slate-500 truncate">
                   {c.account_count} conta{c.account_count !== 1 ? 's' : ''}
                   {c.last_update ? ` · atualizado ${dateBR(c.last_update)}` : ''}
                 </p>
@@ -950,7 +944,7 @@ function Dashboard({ status, onLock, onReload, toast }) {
         </div>
       </section>
 
-      <p className="text-center text-[11px] font-medium text-slate-400 pt-1">
+      <p className="text-center text-xs text-slate-500 pt-1">
         Dados atualizados em {new Date(data.generated_at).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}.
       </p>
 
@@ -1000,7 +994,7 @@ export default function Finance({ onAuthError }) {
     setUnlocked(false);
   }, []);
 
-  if (!status) return <p className="p-6 text-sm font-medium text-slate-400">Carregando…</p>;
+  if (!status) return <p className="p-6 text-sm text-slate-500">Carregando…</p>;
 
   // Primeira vez: criar o PIN.
   if (!status.has_pin) {

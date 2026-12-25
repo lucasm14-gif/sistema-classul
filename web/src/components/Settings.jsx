@@ -1,17 +1,29 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { LoaderCircle, Save, Plug, Send, List, HardDrive, CheckCircle2, XCircle, Bot, Link2 } from 'lucide-react';
+import { LoaderCircle, Send, List, HardDrive, CheckCircle2, XCircle, Link2 } from 'lucide-react';
 import { api } from '../api';
 import HermesSettings from './HermesSettings';
 import MuseSettings from './MuseSettings';
 import AcessoEquipe from './AcessoEquipe';
+import { irPara, useRota } from '../rota';
+import { Segmento } from '../ui';
 import { useToast } from './Toast';
 
-const label = 'block text-[10px] font-extrabold text-slate-400 uppercase tracking-widest mb-2';
-const input =
-  'w-full border-2 border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-medium outline-none transition-colors focus:border-brand-500 bg-white';
+// Uma parte por vez: antes era uma página só, comprida, e o Salvar ficava lá no fim.
+const PARTES = [
+  { id: 'equipe', label: 'Equipe' },
+  { id: 'mensagens', label: 'Mensagens automáticas' },
+  { id: 'atendente', label: 'Atendente' },
+  { id: 'whatsapp', label: 'WhatsApp' },
+  { id: 'drive', label: 'Google Drive' }
+];
+const label = 'rotulo';
+const input = 'campo';
 
 export default function Settings({ onAuthError }) {
   const [form, setForm] = useState(null);
+  const [salvo, setSalvo] = useState(null); // como está no servidor
+  const { sub } = useRota();
+  const parte = PARTES.some((p) => p.id === sub) ? sub : 'equipe';
   const [saving, setSaving] = useState(false);
   const [instances, setInstances] = useState(null);
   const [loadingInstances, setLoadingInstances] = useState(false);
@@ -25,7 +37,9 @@ export default function Settings({ onAuthError }) {
 
   const load = useCallback(async () => {
     try {
-      setForm(await api.getSettings());
+      const atual = await api.getSettings();
+      setForm(atual);
+      setSalvo(atual);
       setDriveStatus(await api.googleStatus());
       setBotStatus(await api.botStatus());
     } catch (err) {
@@ -37,16 +51,22 @@ export default function Settings({ onAuthError }) {
     load();
   }, [load]);
 
-  if (!form) return <p className="p-6 text-sm font-medium text-slate-400">Carregando…</p>;
+  if (!form) return <p className="p-6 text-sm text-slate-500">Carregando…</p>;
 
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
   const toggle = (key) => () => setForm((f) => ({ ...f, [key]: f[key] === '1' ? '0' : '1' }));
 
+  const mudou = JSON.stringify(form) !== JSON.stringify(salvo);
+  const guardar = async () => {
+    const atual = await api.saveSettings(form);
+    setForm(atual);
+    setSalvo(atual);
+  };
   const save = async () => {
     setSaving(true);
     try {
-      setForm(await api.saveSettings(form));
-      toast('Configurações salvas!', 'success');
+      await guardar();
+      toast('Configurações salvas.', 'success');
     } catch (err) {
       if (!onAuthError(err)) toast(err.message, 'error');
     } finally {
@@ -58,7 +78,7 @@ export default function Settings({ onAuthError }) {
     setLoadingInstances(true);
     setInstances(null);
     try {
-      await api.saveSettings(form); // garante que URL/key digitadas sejam usadas
+      await guardar(); // garante que URL/key digitadas sejam usadas
       const data = await api.listInstances();
       const arr = Array.isArray(data) ? data : data?.instances || [];
       const names = arr
@@ -80,9 +100,9 @@ export default function Settings({ onAuthError }) {
     }
     setTesting(true);
     try {
-      await api.saveSettings(form);
+      await guardar();
       await api.testMessage(testNumber);
-      toast('Mensagem de teste enviada! Confira o WhatsApp. ✅', 'success');
+      toast('Mensagem de teste enviada. Confira o WhatsApp.', 'success');
     } catch (err) {
       if (!onAuthError(err)) toast(err.message, 'error', 8000);
     } finally {
@@ -93,7 +113,7 @@ export default function Settings({ onAuthError }) {
   const connectBot = async () => {
     setConnectingBot(true);
     try {
-      await api.saveSettings(form);
+      await guardar();
       await api.botSetupWebhook();
       setBotStatus(await api.botStatus());
       toast('Conectado: a Evolution vai mandar as mensagens do WhatsApp para o sistema.', 'success');
@@ -107,7 +127,7 @@ export default function Settings({ onAuthError }) {
   const connectDrive = async () => {
     setConnecting(true);
     try {
-      await api.saveSettings(form); // garante que Client ID/Secret digitados sejam usados
+      await guardar(); // garante que Client ID/Secret digitados sejam usados
       const { url } = await api.googleAuthUrl();
       window.location.href = url;
     } catch (err) {
@@ -117,255 +137,249 @@ export default function Settings({ onAuthError }) {
   };
 
   const templateHelp = (
-    <p className="text-[11px] font-medium text-slate-400 mt-1.5">
-      Variáveis: {'{nome}'} {'{pedido}'} {'{codigo}'} {'{produto}'} {'{valor}'} {'{entrega}'} {'{descricao}'} — {'{codigo}'} é o código de retirada do pedido
+    <p className="text-xs text-slate-500 mt-1.5">
+      Variáveis: {'{nome}'} {'{pedido}'} {'{codigo}'} {'{produto}'} {'{valor}'} {'{entrega}'} {'{descricao}'}. O {'{codigo}'} é o de retirada do pedido.
     </p>
   );
 
   return (
-    <div className="p-4 sm:p-6 max-w-3xl mx-auto space-y-5 overflow-y-auto h-full animate-fade-up">
-      <div>
-        <h2 className="text-xl font-extrabold tracking-tight text-brand-950">Configurações</h2>
-        <p className="text-xs font-medium text-slate-400">Acesso da equipe, conexão com o WhatsApp e mensagens automáticas.</p>
+    <div className="px-3 md:px-6 pb-8 max-w-4xl">
+      <div className="mb-4">
+        <Segmento rotulo="Partes das configurações" opcoes={PARTES} valor={parte} onTrocar={(id) => irPara(`settings/${id}`, { trocar: true })} />
       </div>
+      <div className="grid gap-4">
+      {parte === 'equipe' && <AcessoEquipe onAuthError={onAuthError} />}
+      {parte === 'mensagens' && (
+        <>
+          <section className="cartao p-5 sm:p-7">
+            <h3 className="text-[17px] font-bold text-brand-950 mb-5 ">Mensagens automáticas</h3>
 
-      <AcessoEquipe onAuthError={onAuthError} />
-
-      {/* Evolution API */}
-      <section className="bg-white rounded-3xl shadow-sm border border-black/5 p-6 sm:p-7">
-        <h3 className="font-extrabold tracking-tight text-brand-950 mb-1 flex items-center gap-2">
-          <span className="w-8 h-8 rounded-xl bg-brand-100 text-brand-700 flex items-center justify-center">
-            <Plug size={15} />
-          </span>
-          Conexão Evolution API
-        </h3>
-        <p className="text-xs font-medium text-slate-400 mb-5">
-          Servidor que conecta o sistema ao seu WhatsApp. A instância precisa estar conectada (QR code
-          escaneado) no painel da Evolution.
-        </p>
-        <div className="grid sm:grid-cols-2 gap-4">
-          <div className="sm:col-span-2">
-            <label className={label}>URL do servidor</label>
-            <input className={input} value={form.evolution_url} onChange={set('evolution_url')} placeholder="https://evolution.seudominio.com.br" />
-          </div>
-          <div>
-            <label className={label}>API Key</label>
-            <input className={input} value={form.evolution_apikey} onChange={set('evolution_apikey')} placeholder="Chave global ou da instância" />
-          </div>
-          <div>
-            <label className={label}>Nome da instância</label>
-            <input className={input} value={form.evolution_instance} onChange={set('evolution_instance')} placeholder="ex: classul" />
-            <button
-              onClick={listInstances}
-              className="mt-2 flex items-center gap-1.5 text-xs font-extrabold text-brand-700 hover:text-brand-900 transition-colors"
-            >
-              {loadingInstances ? <LoaderCircle size={13} className="animate-spin" /> : <List size={13} />}
-              Listar instâncias disponíveis
-            </button>
-            {instances && instances.length > 0 && (
-              <div className="flex flex-wrap gap-1.5 mt-2">
-                {instances.map((name) => (
+            {[
+              { key: 'pronto', title: 'Quando o pedido entra em "Pronto"' },
+              { key: 'entregue', title: 'Quando o pedido entra em "Entregue"' }
+            ].map(({ key, title }) => (
+              <div key={key} className="mb-6 last:mb-0">
+                <div className="flex items-center justify-between mb-2">
+                  <label className="text-sm font-bold text-brand-950">{title}</label>
                   <button
-                    key={name}
-                    onClick={() => setForm((f) => ({ ...f, evolution_instance: name }))}
-                    className={`text-xs font-bold px-3 py-1.5 rounded-full border-2 transition-colors ${
-                      form.evolution_instance === name
-                        ? 'bg-brand-600 text-white border-brand-600'
-                        : 'bg-white text-slate-500 border-slate-200 hover:border-brand-400'
+                    onClick={toggle(`msg_${key}_enabled`)}
+                    className={`w-11 h-6 rounded-full transition-colors relative ${
+                      form[`msg_${key}_enabled`] === '1' ? 'bg-verde-500' : 'bg-slate-300'
                     }`}
+                    title={form[`msg_${key}_enabled`] === '1' ? 'Ativado' : 'Desativado'}
                   >
-                    {name}
+                    <span
+                      className={`absolute top-0.5 w-5 h-5 rounded-full bg-[#fff] shadow transition-all ${
+                        form[`msg_${key}_enabled`] === '1' ? 'left-[22px]' : 'left-0.5'
+                      }`}
+                    />
                   </button>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-        <div className="mt-5 pt-5 border-t border-black/5 flex gap-2 items-end">
-          <div className="flex-1">
-            <label className={label}>Testar envio (seu número)</label>
-            <input className={input} value={testNumber} onChange={(e) => setTestNumber(e.target.value)} placeholder="5551999999999" />
-          </div>
-          <button
-            onClick={sendTest}
-            disabled={testing}
-            className="flex items-center gap-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-extrabold px-5 py-2.5 rounded-full shadow-lg shadow-brand-600/25 transition-all hover:-translate-y-0.5 disabled:opacity-60 disabled:hover:translate-y-0"
-          >
-            {testing ? <LoaderCircle size={15} className="animate-spin" /> : <Send size={15} />}
-            Enviar teste
-          </button>
-        </div>
-      </section>
-
-      {/* Google Drive */}
-      <section className="bg-white rounded-3xl shadow-sm border border-black/5 p-6 sm:p-7">
-        <h3 className="font-extrabold tracking-tight text-brand-950 mb-1 flex items-center gap-2">
-          <span className="w-8 h-8 rounded-xl bg-brand-100 text-brand-700 flex items-center justify-center">
-            <HardDrive size={15} />
-          </span>
-          Google Drive (arquivos dos pedidos)
-          {driveStatus &&
-            (driveStatus.connected ? (
-              <span className="ml-auto flex items-center gap-1 text-xs font-extrabold text-brand-700 bg-brand-50 px-3 py-1 rounded-full">
-                <CheckCircle2 size={13} /> Conectado
-              </span>
-            ) : (
-              <span className="ml-auto flex items-center gap-1 text-xs font-extrabold text-slate-400 bg-black/[0.04] px-3 py-1 rounded-full">
-                <XCircle size={13} /> Não conectado
-              </span>
-            ))}
-        </h3>
-        <p className="text-xs font-medium text-slate-400 mb-5">
-          Cada pedido ganha uma pasta própria dentro de "Classul - Pedidos" no seu Drive. Crie as credenciais em
-          console.cloud.google.com (o passo a passo está no README) e cole aqui.
-        </p>
-        <div className="grid sm:grid-cols-2 gap-4">
-          <div>
-            <label className={label}>Client ID</label>
-            <input
-              className={input}
-              value={form.google_client_id || ''}
-              onChange={set('google_client_id')}
-              placeholder="xxxxx.apps.googleusercontent.com"
-            />
-          </div>
-          <div>
-            <label className={label}>Client Secret</label>
-            <input
-              className={input}
-              type="password"
-              value={form.google_client_secret || ''}
-              onChange={set('google_client_secret')}
-              placeholder="GOCSPX-..."
-            />
-          </div>
-        </div>
-        <div className="mt-4 flex items-center gap-3">
-          <button
-            onClick={connectDrive}
-            disabled={connecting}
-            className="flex items-center gap-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-extrabold px-5 py-2.5 rounded-full shadow-lg shadow-brand-600/25 transition-all hover:-translate-y-0.5 disabled:opacity-60 disabled:hover:translate-y-0"
-          >
-            {connecting ? <LoaderCircle size={15} className="animate-spin" /> : <HardDrive size={15} />}
-            {driveStatus?.connected ? 'Reconectar Google Drive' : 'Conectar Google Drive'}
-          </button>
-          <p className="text-[11px] font-medium text-slate-400">
-            Você será levado ao Google para autorizar — use a conta que vai guardar os arquivos.
-          </p>
-        </div>
-      </section>
-
-      {/* Atendente no WhatsApp */}
-      <section className="bg-white rounded-3xl shadow-sm border border-black/5 p-6 sm:p-7">
-        <h3 className="font-extrabold tracking-tight text-brand-950 mb-1 flex items-center gap-2">
-          <span className="w-8 h-8 rounded-xl bg-brand-100 text-brand-700 flex items-center justify-center">
-            <Bot size={15} />
-          </span>
-          Atendente no WhatsApp
-        </h3>
-        <p className="text-xs font-medium text-slate-400 mb-5">
-          Quem responde os clientes é o atendente novo (Hermes). Ligue ou desligue em "Quem faz o pré-atendimento",
-          logo abaixo. Para testar sem cliente, use a aba Testar atendente.
-          {botStatus && (
-            <span className="block mt-1 font-bold text-slate-500">
-              Agora: {botStatus.engine === 'hermes' ? 'atendente novo ligado' : 'desligado (só atendimento humano)'}.
-            </span>
-          )}
-        </p>
-
-        <div className="grid sm:grid-cols-2 gap-4">
-          <div className="sm:col-span-2">
-            <label className={label}>Número de teste (deixe vazio para atender todos os clientes)</label>
-            <input
-              className={input}
-              value={form.bot_test_number || ''}
-              onChange={set('bot_test_number')}
-              placeholder="5551999999999"
-            />
-            <p className="text-[11px] font-medium text-slate-400 mt-1.5">
-              Enquanto estiver preenchido, o atendente só responde este número no WhatsApp. Apague quando for liberar.
-            </p>
-          </div>
-          <div className="sm:col-span-2">
-            <label className={label}>Não responder estes números (família, fornecedores)</label>
-            <textarea
-              className={`${input} h-24 resize-none font-mono text-xs`}
-              value={form.bot_ignore_numbers || ''}
-              onChange={set('bot_ignore_numbers')}
-              placeholder={'5551999999999\n5551888888888'}
-            />
-            <p className="text-[11px] font-medium text-slate-400 mt-1.5">
-              Um número por linha, com DDI e DDD. O atendente nunca fala com estes números.
-            </p>
-          </div>
-        </div>
-
-        <div className="mt-4 pt-4 border-t border-black/5 flex items-center gap-3 flex-wrap">
-          <button
-            onClick={connectBot}
-            disabled={connectingBot}
-            className="flex items-center gap-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-extrabold px-5 py-2.5 rounded-full shadow-lg shadow-brand-600/25 transition-all hover:-translate-y-0.5 disabled:opacity-60 disabled:hover:translate-y-0"
-          >
-            {connectingBot ? <LoaderCircle size={15} className="animate-spin" /> : <Link2 size={15} />}
-            Salvar e conectar ao WhatsApp
-          </button>
-          <p className="text-[11px] font-medium text-slate-400 flex-1 min-w-[200px]">
-            Salva e faz a Evolution mandar as mensagens recebidas para o sistema. Rode de novo se trocar de instância.
-          </p>
-        </div>
-      </section>
-
-      {/* Hermes (bot na VPS) */}
-      <HermesSettings onAuthError={onAuthError} />
-
-      {/* Muse (agente da Meta) */}
-      <MuseSettings onAuthError={onAuthError} />
-
-      {/* Mensagens automáticas */}
-      <section className="bg-white rounded-3xl shadow-sm border border-black/5 p-6 sm:p-7">
-        <h3 className="font-extrabold tracking-tight text-brand-950 mb-5">Mensagens automáticas</h3>
-
-        {[
-          { key: 'pronto', title: 'Quando o pedido entra em "Pronto"' },
-          { key: 'entregue', title: 'Quando o pedido entra em "Enviado / Entregue"' }
-        ].map(({ key, title }) => (
-          <div key={key} className="mb-6 last:mb-0">
-            <div className="flex items-center justify-between mb-2">
-              <label className="text-sm font-bold text-brand-950">{title}</label>
-              <button
-                onClick={toggle(`msg_${key}_enabled`)}
-                className={`w-11 h-6 rounded-full transition-colors relative ${
-                  form[`msg_${key}_enabled`] === '1' ? 'bg-brand-500' : 'bg-slate-300'
-                }`}
-                title={form[`msg_${key}_enabled`] === '1' ? 'Ativado' : 'Desativado'}
-              >
-                <span
-                  className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all ${
-                    form[`msg_${key}_enabled`] === '1' ? 'left-[22px]' : 'left-0.5'
-                  }`}
+                </div>
+                <textarea
+                  className={`${input} h-60 resize-y leading-relaxed ${form[`msg_${key}_enabled`] !== '1' ? 'opacity-50' : ''}`}
+                  value={form[`msg_${key}_template`]}
+                  onChange={set(`msg_${key}_template`)}
                 />
+                {templateHelp}
+              </div>
+            ))}
+          </section>
+        </>
+      )}
+      {parte === 'atendente' && (
+        <>
+          <section className="cartao p-5 sm:p-7">
+            <h3 className="text-[17px] font-bold text-brand-950 mb-1 flex items-center gap-2">
+              Atendente no WhatsApp
+            </h3>
+            <p className="text-[13px] text-slate-500 mb-5">
+              Quem responde os clientes é o atendente novo (Hermes). Ligue ou desligue em "Quem faz o pré-atendimento",
+              logo abaixo. Para testar sem cliente, use Atendimento, Simulador.
+              {botStatus && (
+                <span className="block mt-1 font-bold text-slate-500">
+                  Agora: {botStatus.engine === 'hermes' ? 'atendente novo ligado' : 'desligado (só atendimento humano)'}.
+                </span>
+              )}
+            </p>
+
+            <div className="grid sm:grid-cols-2 gap-4">
+              <div className="sm:col-span-2">
+                <label className={label}>Número de teste (deixe vazio para atender todos os clientes)</label>
+                <input
+                  className={input}
+                  value={form.bot_test_number || ''}
+                  onChange={set('bot_test_number')}
+                  placeholder="5551999999999"
+                />
+                <p className="text-xs text-slate-500 mt-1.5">
+                  Enquanto estiver preenchido, o atendente só responde este número no WhatsApp. Apague quando for liberar.
+                </p>
+              </div>
+              <div className="sm:col-span-2">
+                <label className={label}>Não responder estes números (família, fornecedores)</label>
+                <textarea
+                  className={`${input} h-24 resize-none font-mono text-xs`}
+                  value={form.bot_ignore_numbers || ''}
+                  onChange={set('bot_ignore_numbers')}
+                  placeholder={'5551999999999\n5551888888888'}
+                />
+                <p className="text-xs text-slate-500 mt-1.5">
+                  Um número por linha, com DDI e DDD. O atendente nunca fala com estes números.
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-4 pt-4 border-t border-black/5 flex items-center gap-3 flex-wrap">
+              <button
+                onClick={connectBot}
+                disabled={connectingBot}
+                className="btn btn-tinta"
+              >
+                {connectingBot ? <LoaderCircle size={15} className="animate-spin" /> : <Link2 size={15} />}
+                Salvar e conectar ao WhatsApp
+              </button>
+              <p className="text-xs text-slate-500 flex-1 min-w-[200px]">
+                Salva e faz a Evolution mandar as mensagens recebidas para o sistema. Rode de novo se trocar de instância.
+              </p>
+            </div>
+          </section>
+          <HermesSettings onAuthError={onAuthError} />
+          <MuseSettings onAuthError={onAuthError} />
+        </>
+      )}
+      {parte === 'whatsapp' && (
+        <>
+          <section className="cartao p-5 sm:p-7">
+            <h3 className="text-[17px] font-bold text-brand-950 mb-1 flex items-center gap-2">
+              Conexão com o WhatsApp (Evolution API)
+            </h3>
+            <p className="text-[13px] text-slate-500 mb-5">
+              Servidor que conecta o sistema ao seu WhatsApp. A instância precisa estar conectada (QR code
+              escaneado) no painel da Evolution.
+            </p>
+            <div className="grid sm:grid-cols-2 gap-4">
+              <div className="sm:col-span-2">
+                <label className={label}>URL do servidor</label>
+                <input className={input} value={form.evolution_url} onChange={set('evolution_url')} placeholder="https://evolution.seudominio.com.br" />
+              </div>
+              <div>
+                <label className={label}>API Key</label>
+                <input className={input} value={form.evolution_apikey} onChange={set('evolution_apikey')} placeholder="Chave global ou da instância" />
+              </div>
+              <div>
+                <label className={label}>Nome da instância</label>
+                <input className={input} value={form.evolution_instance} onChange={set('evolution_instance')} placeholder="ex: classul" />
+                <button
+                  onClick={listInstances}
+                  className="mt-2 flex items-center gap-1.5 text-xs font-extrabold text-brand-700 hover:text-brand-900 transition-colors"
+                >
+                  {loadingInstances ? <LoaderCircle size={13} className="animate-spin" /> : <List size={13} />}
+                  Listar instâncias disponíveis
+                </button>
+                {instances && instances.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 mt-2">
+                    {instances.map((name) => (
+                      <button
+                        key={name}
+                        onClick={() => setForm((f) => ({ ...f, evolution_instance: name }))}
+                        className={`text-xs font-bold px-3 py-1.5 rounded-full border-2 transition-colors ${
+                          form.evolution_instance === name
+                            ? 'bg-brand-600 text-white border-brand-600'
+                            : 'bg-white text-slate-500 border-slate-200 hover:border-brand-400'
+                        }`}
+                      >
+                        {name}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+            <div className="mt-5 pt-5 border-t border-black/5 flex gap-2 items-end">
+              <div className="flex-1">
+                <label className={label}>Testar envio (seu número)</label>
+                <input className={input} value={testNumber} onChange={(e) => setTestNumber(e.target.value)} placeholder="5551999999999" />
+              </div>
+              <button
+                onClick={sendTest}
+                disabled={testing}
+                className="btn btn-tinta"
+              >
+                {testing ? <LoaderCircle size={15} className="animate-spin" /> : <Send size={15} />}
+                Enviar teste
               </button>
             </div>
-            <textarea
-              className={`${input} h-28 resize-none ${form[`msg_${key}_enabled`] !== '1' ? 'opacity-50' : ''}`}
-              value={form[`msg_${key}_template`]}
-              onChange={set(`msg_${key}_template`)}
-            />
-            {templateHelp}
-          </div>
-        ))}
-      </section>
-
-      <div className="flex justify-end pb-10">
-        <button
-          onClick={save}
-          disabled={saving}
-          className="flex items-center gap-2 bg-brand-950 hover:bg-black text-white text-sm font-extrabold px-7 py-3 rounded-full shadow-lg transition-all hover:-translate-y-0.5 disabled:opacity-60 disabled:hover:translate-y-0"
-        >
-          {saving ? <LoaderCircle size={16} className="animate-spin" /> : <Save size={16} />}
-          Salvar configurações
-        </button>
+          </section>
+        </>
+      )}
+      {parte === 'drive' && (
+        <>
+          <section className="cartao p-5 sm:p-7">
+            <h3 className="text-[17px] font-bold text-brand-950 mb-1 flex items-center gap-2">
+              Google Drive
+              {driveStatus &&
+                (driveStatus.connected ? (
+                  <span className="selo verde ml-auto">
+                    <CheckCircle2 size={13} /> Conectado
+                  </span>
+                ) : (
+                  <span className="selo ml-auto">
+                    <XCircle size={13} /> Não conectado
+                  </span>
+                ))}
+            </h3>
+            <p className="text-[13px] text-slate-500 mb-5">
+              É onde ficam os arquivos: cada pedido ganha uma pasta própria dentro de "Classul - Pedidos". Crie as credenciais em
+              console.cloud.google.com (o passo a passo está no README) e cole aqui.
+            </p>
+            <div className="grid sm:grid-cols-2 gap-4">
+              <div>
+                <label className={label}>Client ID</label>
+                <input
+                  className={input}
+                  value={form.google_client_id || ''}
+                  onChange={set('google_client_id')}
+                  placeholder="xxxxx.apps.googleusercontent.com"
+                />
+              </div>
+              <div>
+                <label className={label}>Client Secret</label>
+                <input
+                  className={input}
+                  type="password"
+                  value={form.google_client_secret || ''}
+                  onChange={set('google_client_secret')}
+                  placeholder="GOCSPX-..."
+                />
+              </div>
+            </div>
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              <button
+                onClick={connectDrive}
+                disabled={connecting}
+                className="btn btn-tinta"
+              >
+                {connecting ? <LoaderCircle size={15} className="animate-spin" /> : <HardDrive size={15} />}
+                {driveStatus?.connected ? 'Reconectar Google Drive' : 'Conectar Google Drive'}
+              </button>
+              <p className="text-xs text-slate-500">
+                Você vai ao Google para autorizar. Use a conta que vai guardar os arquivos.
+              </p>
+            </div>
+          </section>
+        </>
+      )}
       </div>
+
+      {mudou && (
+        <div role="region" aria-label="Alterações não salvas" className="ink border sticky bottom-3 z-10 mt-4 mx-auto w-fit max-w-full flex items-center gap-4 rounded-full p-1.5 pl-5 shadow-2xl">
+          <p className="text-[13px] text-brand-950">Você mudou algo aqui</p>
+          <span className="flex gap-1">
+            <button onClick={() => setForm(salvo)} className="btn btn-nu btn-p">Desfazer</button>
+            <button onClick={save} disabled={saving} className="btn btn-tinta btn-p">{saving && <LoaderCircle size={14} className="animate-spin" />} Salvar</button>
+          </span>
+        </div>
+      )}
     </div>
   );
 }

@@ -112,7 +112,7 @@ export default function UserPicker({ onAuthError, compact = false, rail = false 
 
       {open && !entrouComPin() && (
         <div className={`absolute ${compact || rail ? 'left-full bottom-0 ml-4' : 'right-0 mt-2'} w-60 bg-white rounded-2xl shadow-2xl border border-black/5 p-2 z-50 animate-fade-up`}>
-          <p className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest px-2 py-1.5">
+          <p className="text-[13px] text-slate-500 px-2 py-1.5">
             Funcionário
           </p>
           <div className="max-h-64 overflow-y-auto">

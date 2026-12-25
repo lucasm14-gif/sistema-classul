@@ -97,16 +97,16 @@ const diasUteis = (de, ate) => {
 
 // ------------------------------------------------------------------ peças visuais
 
-const card = 'bg-white rounded-3xl border border-black/5 shadow-sm min-w-0';
+const card = 'cartao min-w-0';
 
 function Cabecalho({ icon: Icon, titulo, dica, children }) {
   return (
     <div className="px-5 sm:px-6 pt-5 pb-3 flex flex-wrap items-start gap-3">
       <div className="mr-auto min-w-0">
-        <h3 className="font-extrabold tracking-tight text-brand-950 text-sm flex items-center gap-2">
+        <h3 className="text-[15px] font-bold text-brand-950 flex items-center gap-2">
           {Icon && <Icon size={15} className="text-brand-600" />} {titulo}
         </h3>
-        {dica && <p className="text-[11px] font-medium text-slate-400 mt-0.5">{dica}</p>}
+        {dica && <p className="text-xs text-slate-500 mt-0.5">{dica}</p>}
       </div>
       {children}
     </div>
@@ -279,7 +279,7 @@ function Ranking({ icon: Icon, titulo, dica, linhas, unidade = 'un.', vazio, mos
     <Secao className={`${card} overflow-hidden`}>
       <Cabecalho icon={Icon} titulo={titulo} dica={dica} />
       {!linhas.length ? (
-        <p className="px-6 py-8 text-sm font-medium text-slate-400 text-center">{vazio}</p>
+        <p className="px-6 py-8 text-sm text-slate-500 text-center">{vazio}</p>
       ) : (
         <div className="divide-y divide-black/5 border-t border-black/5">
           {visiveis.map((r, i) => {
@@ -294,7 +294,7 @@ function Ranking({ icon: Icon, titulo, dica, linhas, unidade = 'un.', vazio, mos
                 <span className="flex items-baseline gap-3">
                   <span className="flex-1 min-w-0 truncate font-bold text-brand-950">{r.chave}</span>
                   {mostrarUnidades && r.unidades !== undefined && (
-                    <span className="hidden sm:inline text-[11px] font-medium text-slate-400 shrink-0 tabular-nums">
+                    <span className="hidden sm:inline text-xs text-slate-500 shrink-0 tabular-nums">
                       {numero(r.unidades)} {unidade}
                     </span>
                   )}
@@ -368,7 +368,7 @@ const valorFiltro = (k, v) => (k === 'tipo' ? (v === 'pf' ? 'Pessoa física' : '
 function Select({ label, value, onChange, opcoes }) {
   return (
     <label className="flex flex-col gap-1 min-w-0">
-      <span className="text-[10px] font-extrabold uppercase tracking-widest text-slate-400">{label}</span>
+      <span className="text-xs text-slate-500">{label}</span>
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}
@@ -391,7 +391,7 @@ function CampoTexto({ label, value, onChange, placeholder }) {
   }, [v]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <label className="flex flex-col gap-1 min-w-0">
-      <span className="text-[10px] font-extrabold uppercase tracking-widest text-slate-400">{label}</span>
+      <span className="text-xs text-slate-500">{label}</span>
       <span className="relative">
         <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
         <input
@@ -543,7 +543,7 @@ function GraficoAnos({ anos, hoje, onAno, anoSelecionado }) {
       <div className="border-t border-black/5 mt-2 overflow-x-auto">
         <table className="w-full text-xs">
           <thead>
-            <tr className="text-[10px] uppercase tracking-widest text-slate-400">
+            <tr className="text-xs text-slate-500">
               <th className="text-left font-extrabold px-5 sm:px-6 py-2">Ano</th>
               <th className="text-right font-extrabold px-2 py-2">{modo === 'total' ? 'Faturado' : `Até ${corte}`}</th>
               <th className="text-right font-extrabold px-2 py-2">vs anterior</th>
@@ -621,7 +621,7 @@ function GraficoComparaAnos({ anos, hoje }) {
             rotuloDica={(i) => (modo === 'acumulado' ? `Até o fim de ${MESES_LONGOS[i]}` : cap(MESES_LONGOS[i]))}
           />
         ) : (
-          <p className="py-16 text-center text-sm font-medium text-slate-400">Nenhuma nota com esses filtros.</p>
+          <p className="py-16 text-center text-sm text-slate-500">Nenhuma nota com esses filtros.</p>
         )}
       </div>
     </Secao>
@@ -811,8 +811,7 @@ export default function Faturamento({ onAuthError }) {
 
   if (!dados) {
     return (
-      <div className="p-4 sm:p-6 max-w-6xl mx-auto space-y-5" role="status" aria-label="Carregando o faturamento">
-        <h2 className="text-xl font-extrabold tracking-tight text-brand-950">Faturamento</h2>
+      <div className="px-3 md:px-6 pb-8 space-y-4" role="status" aria-label="Carregando o faturamento">
         <div className="animate-pulse space-y-5" aria-hidden="true">
           <div className={`${card} h-28`} />
           <div className="rounded-3xl h-64 bg-black/[0.08]" />
@@ -841,12 +840,11 @@ export default function Faturamento({ onAuthError }) {
   const vividos = dados.serie.filter((p) => jaComecou(p.chave, dados.filtros.granularidade, dados.hoje));
 
   return (
-    <div className="p-4 sm:p-6 max-w-6xl mx-auto space-y-5 overflow-y-auto h-full animate-fade-up">
+    <div className="px-3 md:px-6 pb-8 space-y-4">
       {/* ---- título */}
       <div className="flex flex-wrap items-center gap-3">
         <div className="mr-auto min-w-0">
-          <h2 className="text-xl font-extrabold tracking-tight text-brand-950">Faturamento</h2>
-          <p className="text-xs font-medium text-slate-400">Pelas notas fiscais autorizadas (produção). Canceladas ficam de fora.</p>
+          <p className="text-[13px] text-slate-500">Pelas notas fiscais autorizadas (produção). Canceladas ficam de fora.</p>
         </div>
         {carregando && <LoaderCircle size={16} className="animate-spin text-slate-400" />}
         <button
@@ -882,11 +880,11 @@ export default function Faturamento({ onAuthError }) {
             </button>
           </div>
           <label className="flex flex-col gap-1">
-            <span className="text-[10px] font-extrabold uppercase tracking-widest text-slate-400">De</span>
+            <span className="text-xs text-slate-500">De</span>
             <input type="date" value={filtros.de} max={filtros.ate} onChange={(e) => e.target.value && mudarPeriodo({ de: e.target.value })} className="border-2 border-slate-200 rounded-xl px-2.5 py-1 text-sm font-semibold outline-none focus:border-brand-500 bg-white" />
           </label>
           <label className="flex flex-col gap-1">
-            <span className="text-[10px] font-extrabold uppercase tracking-widest text-slate-400">Até</span>
+            <span className="text-xs text-slate-500">Até</span>
             <input type="date" value={filtros.ate} min={filtros.de} onChange={(e) => e.target.value && mudarPeriodo({ ate: e.target.value })} className="border-2 border-slate-200 rounded-xl px-2.5 py-1 text-sm font-semibold outline-none focus:border-brand-500 bg-white" />
           </label>
           <div className="ml-auto flex items-center gap-2">
@@ -920,7 +918,7 @@ export default function Faturamento({ onAuthError }) {
             ))}
             <button onClick={() => mudar(SEM_FILTRO)} className="text-xs font-bold text-slate-400 hover:text-flame-600 px-1">Limpar filtros</button>
             {(filtros.categoria || filtros.tamanho || filtros.material || filtros.produto) && (
-              <span className="text-[11px] font-medium text-slate-400">Os valores somam só os itens que batem com o filtro de produto.</span>
+              <span className="text-xs text-slate-500">Os valores somam só os itens que batem com o filtro de produto.</span>
             )}
           </div>
         )}
@@ -1028,7 +1026,7 @@ export default function Faturamento({ onAuthError }) {
         <section className={`${card} overflow-hidden`}>
           <Cabecalho icon={Users} titulo="Melhores clientes" dica={`${numero(dados.total_clientes)} clientes compraram no período · clique para ver só um.`} />
           {!dados.clientes.length ? (
-            <p className="px-6 py-8 text-sm font-medium text-slate-400 text-center">Nenhum cliente neste período.</p>
+            <p className="px-6 py-8 text-sm text-slate-500 text-center">Nenhum cliente neste período.</p>
           ) : (
             <ClientesLista clientes={dados.clientes} total={r.total} ativo={filtros.cliente} onClick={(c) => mudar({ cliente: filtros.cliente === c ? '' : c })} />
           )}
@@ -1057,8 +1055,8 @@ export default function Faturamento({ onAuthError }) {
       <section className={`${card} overflow-hidden`}>
         <div className="px-5 sm:px-6 py-4 border-b border-black/5 flex flex-wrap items-center gap-3">
           <div className="mr-auto">
-            <h3 className="font-extrabold tracking-tight text-brand-950 text-sm">Notas · {nomePeriodo(de, ate)}</h3>
-            <p className="text-[11px] font-medium text-slate-400 mt-0.5">
+            <h3 className="text-[15px] font-bold text-brand-950">Notas · {nomePeriodo(de, ate)}</h3>
+            <p className="text-xs text-slate-500 mt-0.5">
               {numero(dados.notas_total)} nota{dados.notas_total !== 1 ? 's' : ''}, da mais recente para a mais antiga
               {dados.notas_total > dados.notas.length ? ` (mostrando as ${dados.notas.length} mais recentes)` : ''}.
             </p>
@@ -1074,7 +1072,7 @@ export default function Faturamento({ onAuthError }) {
           </div>
         </div>
         {!notasVisiveis.length ? (
-          <p className="px-6 py-8 text-sm font-medium text-slate-400 text-center">Nenhuma nota.</p>
+          <p className="px-6 py-8 text-sm text-slate-500 text-center">Nenhuma nota.</p>
         ) : (
           <div className="divide-y divide-black/5">
             {notasVisiveis.slice(0, verNotas).map((n) => (
@@ -1125,7 +1123,7 @@ function ClientesLista({ clientes, total, ativo, onClick }) {
           <div className="flex-1 min-w-0">
             <div className="truncate font-bold text-brand-950">
               {c.nome}
-              {c.novo && <span className="ml-1.5 text-[10px] font-extrabold uppercase tracking-wider bg-sun-100 text-yellow-700 rounded-full px-1.5 py-0.5">novo</span>}
+              {c.novo && <span className="ml-1.5 selo ambar">novo</span>}
             </div>
             <div className="text-[11px] text-slate-400 truncate">
               {fmtDoc(c.documento)} · {c.notas} nota{c.notas !== 1 ? 's' : ''} · última {dm(c.ultima)}

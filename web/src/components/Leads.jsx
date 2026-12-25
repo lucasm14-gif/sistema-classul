@@ -1,28 +1,9 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { usePolling } from '../usePolling';
-import { MousePointerClick, CalendarDays, CalendarRange, Sigma, MessageCircle, Radio } from 'lucide-react';
+import { MessageCircle } from 'lucide-react';
 import { api } from '../api';
+import { Abertura } from '../ui';
 import { useToast } from './Toast';
-
-function StatTile({ icon: Icon, label, value, sub, tone = 'brand' }) {
-  const tones = {
-    brand: 'bg-brand-100 text-brand-700',
-    slate: 'bg-black/[0.04] text-slate-500',
-    flame: 'bg-flame-50 text-flame-700'
-  };
-  return (
-    <div className="bg-white rounded-3xl border border-black/5 shadow-sm p-5">
-      <div className="flex items-center gap-2 mb-3">
-        <span className={`w-8 h-8 rounded-xl flex items-center justify-center ${tones[tone]}`}>
-          <Icon size={15} />
-        </span>
-        <p className="text-[11px] font-extrabold text-slate-400 uppercase tracking-widest">{label}</p>
-      </div>
-      <p className="text-2xl font-extrabold tracking-tight text-brand-950 leading-none">{value}</p>
-      {sub && <p className="text-xs font-semibold text-slate-400 mt-1.5">{sub}</p>}
-    </div>
-  );
-}
 
 function dayShort(iso) {
   const [y, m, d] = iso.split('-');
@@ -58,9 +39,9 @@ function ClicksChart({ series }) {
   const [hover, setHover] = useState(null);
   const max = Math.max(...series.map((s) => s.count), 1);
   return (
-    <div className="bg-white rounded-3xl border border-black/5 shadow-sm p-6">
-      <h3 className="font-extrabold tracking-tight text-brand-950 mb-1">Cliques por dia</h3>
-      <p className="text-xs font-medium text-slate-400 mb-5">Últimos 30 dias</p>
+    <div className="cartao p-6">
+      <h3 className="text-[17px] font-bold text-brand-950 mb-1 ">Cliques por dia</h3>
+      <p className="text-[13px] text-slate-500 mb-5">Últimos 30 dias</p>
       <div className="flex items-end gap-[3px] h-40">
         {series.map((s) => {
           const h = s.count > 0 ? Math.max(6, (s.count / max) * 100) : 3;
@@ -110,42 +91,34 @@ export default function Leads({ onAuthError }) {
 
   usePolling(load);
 
-  if (!data) return <p className="p-6 text-sm font-medium text-slate-400">Carregando…</p>;
+  if (!data) return <p className="p-6 text-sm text-slate-500">Carregando…</p>;
 
   const maxPage = Math.max(...data.top_pages.map((p) => p.count), 1);
   const sources = data.top_sources || [];
   const maxSource = Math.max(...sources.map((s) => s.count), 1);
 
   return (
-    <div className="p-4 sm:p-6 max-w-4xl mx-auto space-y-5 overflow-y-auto h-full animate-fade-up">
-      <div className="flex items-center gap-2">
-        <div>
-          <h2 className="text-xl font-extrabold tracking-tight text-brand-950">Leads do WhatsApp</h2>
-          <p className="text-xs font-medium text-slate-400">
-            Cliques nos botões de WhatsApp do site classul.com.br.
-          </p>
-        </div>
-        <span className="ml-auto flex items-center gap-1.5 text-[11px] font-bold text-slate-400">
-          <Radio size={13} className="text-brand-500" /> ao vivo
-        </span>
-      </div>
+    <div className="px-3 md:px-6 pb-8 space-y-4">
+      <Abertura>Cliques nos botões de WhatsApp do site classul.com.br. Atualiza sozinho.</Abertura>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatTile icon={MousePointerClick} label="Hoje" value={String(data.today)} sub="cliques" />
-        <StatTile icon={CalendarDays} label="Últimos 7 dias" value={String(data.last7)} sub="cliques" tone="slate" />
-        <StatTile icon={CalendarRange} label="Últimos 30 dias" value={String(data.last30)} sub="cliques" tone="slate" />
-        <StatTile icon={Sigma} label="Total geral" value={String(data.total)} sub="desde o início" tone="brand" />
-      </div>
+      <section className="cartao grid grid-cols-2 sm:grid-cols-4 overflow-hidden" aria-label="Cliques">
+        {[['Hoje', data.today], ['Últimos 7 dias', data.last7], ['Últimos 30 dias', data.last30], ['Desde o início', data.total]].map(([nome, n]) => (
+          <div key={nome} className="px-5 sm:px-6 py-5 border-black/5 [&:not(:last-child)]:border-r max-sm:[&:nth-child(2)]:border-r-0 max-sm:[&:nth-child(-n+2)]:border-b">
+            <p className="text-[13px] text-slate-500">{nome}</p>
+            <p className="mt-1.5 text-3xl leading-none tabular-nums text-brand-950">{n}</p>
+          </div>
+        ))}
+      </section>
 
       <ClicksChart series={data.series} />
 
       <div className="grid gap-5 lg:grid-cols-2">
-        <section className="bg-white rounded-3xl border border-black/5 shadow-sm overflow-hidden">
+        <section className="cartao overflow-hidden">
           <div className="px-6 py-4 border-b border-black/5">
-            <h3 className="font-extrabold tracking-tight text-brand-950 text-sm">Origem / campanha</h3>
+            <h3 className="text-[15px] font-bold text-brand-950">Origem / campanha</h3>
           </div>
           {sources.length === 0 ? (
-            <p className="px-6 py-8 text-sm font-medium text-slate-400 text-center">Sem cliques ainda.</p>
+            <p className="px-6 py-8 text-sm text-slate-500 text-center">Sem cliques ainda.</p>
           ) : (
             <div className="divide-y divide-black/5">
               {sources.map((s) => (
@@ -155,12 +128,12 @@ export default function Leads({ onAuthError }) {
           )}
         </section>
 
-        <section className="bg-white rounded-3xl border border-black/5 shadow-sm overflow-hidden">
+        <section className="cartao overflow-hidden">
           <div className="px-6 py-4 border-b border-black/5">
-            <h3 className="font-extrabold tracking-tight text-brand-950 text-sm">De onde vieram</h3>
+            <h3 className="text-[15px] font-bold text-brand-950">De onde vieram</h3>
           </div>
           {data.top_pages.length === 0 ? (
-            <p className="px-6 py-8 text-sm font-medium text-slate-400 text-center">Sem cliques ainda.</p>
+            <p className="px-6 py-8 text-sm text-slate-500 text-center">Sem cliques ainda.</p>
           ) : (
             <div className="divide-y divide-black/5">
               {data.top_pages.map((p) => (
@@ -171,12 +144,12 @@ export default function Leads({ onAuthError }) {
         </section>
       </div>
 
-      <section className="bg-white rounded-3xl border border-black/5 shadow-sm overflow-hidden">
+      <section className="cartao overflow-hidden">
         <div className="px-6 py-4 border-b border-black/5">
-          <h3 className="font-extrabold tracking-tight text-brand-950 text-sm">Últimos cliques</h3>
+          <h3 className="text-[15px] font-bold text-brand-950">Últimos cliques</h3>
         </div>
         {data.recent.length === 0 ? (
-          <p className="px-6 py-8 text-sm font-medium text-slate-400 text-center">Sem cliques ainda.</p>
+          <p className="px-6 py-8 text-sm text-slate-500 text-center">Sem cliques ainda.</p>
         ) : (
           <div className="divide-y divide-black/5">
             {data.recent.map((r, i) => (
@@ -188,7 +161,7 @@ export default function Leads({ onAuthError }) {
                     {r.source}
                   </span>
                 )}
-                <span className="text-xs font-medium text-slate-400 shrink-0">{whenLabel(r.created_at)}</span>
+                <span className="text-[13px] text-slate-500 shrink-0">{whenLabel(r.created_at)}</span>
               </div>
             ))}
           </div>
@@ -196,7 +169,7 @@ export default function Leads({ onAuthError }) {
       </section>
 
       {data.total === 0 && (
-        <p className="text-center text-xs font-medium text-slate-400 pt-2">
+        <p className="text-center text-[13px] text-slate-500 pt-2">
           Assim que alguém clicar no WhatsApp do site, aparece aqui.
         </p>
       )}

@@ -485,12 +485,9 @@ export default function Mimaki({ onAuthError }) {
   const luz = ligacao === 'ligado' ? SITUACAO[estado.maquina.situacao] : LIGACAO[ligacao];
 
   return (
-    <div className="h-full overflow-y-auto p-4 sm:p-6 flex flex-col">
-      <div className="flex flex-wrap items-end justify-between gap-3 mb-5">
-        <div>
-          <h1 className="text-xl font-extrabold text-brand-950 flex items-center gap-2"><Printer size={20} /> Mimaki</h1>
-          <p className="text-sm font-semibold text-slate-500">Da arte do Corel direto para a impressora UV.</p>
-        </div>
+    <div className="min-h-full px-3 md:px-6 pb-6 flex flex-col">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <p className="text-[13px] text-slate-500">Da arte do Corel direto para a impressora UV.</p>
         <div className="flex flex-wrap items-center gap-2">
           <div className="mimaki-abas" role="group" aria-label="Tela da Mimaki" data-tela={tela}>
             {[['imprimir', 'Nova impressão'], ['impressoes', 'Histórico']].map(([k, t]) => (

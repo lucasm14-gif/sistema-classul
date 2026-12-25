@@ -1,29 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import {
-  X,
-  LoaderCircle,
-  Save,
-  Trash2,
-  Archive,
-  RotateCcw,
-  Send,
-  CheckCircle2,
-  XCircle,
-  Paperclip,
-  FileText,
-  ExternalLink,
-  Receipt,
-  FileWarning,
-  KeyRound,
-  MessageSquare,
-  Package,
-  Copy,
-  Printer
-} from 'lucide-react';
+import { Archive, Copy, ExternalLink, FileText, LoaderCircle, MessageCircle, Paperclip, Printer, Receipt, RotateCcw, Trash2, X } from 'lucide-react';
 import { api, getUser } from '../api';
 import {
   CASE_COLORS,
+  CASE_COLOR_DOT,
   PLATE_SIZES,
   PRODUCT_TYPES,
   PRODUCTS,
@@ -34,9 +15,11 @@ import {
   addDaysISO,
   todayISO
 } from '../constants';
-import { imprimirFicha, somaDiasUteis } from '../pedidos';
+import { podeMover } from '../acoesPedido';
+import { confirmar } from '../confirmar';
+import { imprimirFicha, resumoProduto, somaDiasUteis } from '../pedidos';
+import { openWhatsApp } from '../whatsapp';
 import { useToast } from './Toast';
-import { colorFor } from './UserPicker';
 
 const formatDateTime = (value) => {
   const d = new Date(value);
@@ -185,8 +168,8 @@ function PedidoAberto({ order, modelo, onClose, onSaved, onMoved, onDeleted, onA
   };
 
   const alterado = Object.keys(mudancas(inicial, form)).length > 0 || Boolean(newComment.trim());
-  const fechar = () => {
-    if (alterado && !confirm('Fechar sem salvar o que você digitou?')) return;
+  const fechar = async () => {
+    if (alterado && !(await confirmar('Fechar sem salvar?\n\nO que você digitou neste pedido se perde.', { acao: 'Fechar sem salvar', cancelar: 'Continuar editando', perigo: true }))) return;
     onClose();
   };
 
@@ -204,7 +187,7 @@ function PedidoAberto({ order, modelo, onClose, onSaved, onMoved, onDeleted, onA
 
   const mover = async (col) => {
     if (col.id === status || movendo) return;
-    if (col.whatsapp && !confirm(`Mover para "${col.title}"?\n\nSe o aviso automático estiver ligado, o cliente recebe WhatsApp.`)) return;
+    if (!(await podeMover(order, col))) return;
     setMovendo(col.id);
     setError('');
     try {
@@ -237,7 +220,7 @@ function PedidoAberto({ order, modelo, onClose, onSaved, onMoved, onDeleted, onA
   };
 
   const remove = async () => {
-    if (!confirm(`Excluir o pedido ${order.order_number}? Essa ação não pode ser desfeita.`)) return;
+    if (!(await confirmar(`Excluir o pedido ${order.order_number}?\n\nNão dá para desfazer. Para só tirar do quadro, use Arquivar.`, { acao: 'Excluir', perigo: true }))) return;
     try {
       await api.deleteOrder(order.id);
       onDeleted(order);
@@ -260,7 +243,7 @@ function PedidoAberto({ order, modelo, onClose, onSaved, onMoved, onDeleted, onA
     try {
       const { notification } = await api.notifyOrder(order.id, status);
       if (notification?.sent) {
-        toast(`WhatsApp reenviado para o cliente do pedido ${order.order_number} ✅`, 'success');
+        toast(`WhatsApp reenviado para o cliente do pedido ${order.order_number}.`, 'success');
       } else {
         toast(notification?.error || notification?.reason || 'Não foi possível enviar.', notification?.error ? 'error' : 'info', 7000);
       }
@@ -308,7 +291,7 @@ function PedidoAberto({ order, modelo, onClose, onSaved, onMoved, onDeleted, onA
   const hasInvoice = attachments.some((a) => a.category === 'nota_fiscal');
 
   const removeAttachment = async (attachment) => {
-    if (!confirm(`Excluir o arquivo "${attachment.name}" do Google Drive?`)) return;
+    if (!(await confirmar(`Excluir "${attachment.name}"?\n\nEle sai também do Google Drive.`, { acao: 'Excluir', perigo: true }))) return;
     try {
       await api.deleteAttachment(attachment.id);
       setAttachments((prev) => prev.filter((a) => a.id !== attachment.id));
@@ -317,20 +300,12 @@ function PedidoAberto({ order, modelo, onClose, onSaved, onMoved, onDeleted, onA
     }
   };
 
-  const choice = (options, selected, onSelect, colorMap, cols = 'grid-cols-3') => (
-    <div className={`grid gap-2 ${cols}`}>
-      {options.map((opt) => (
-        <button
-          key={opt}
-          type="button"
-          onClick={() => onSelect(selected === opt ? '' : opt)}
-          className={`text-xs font-bold rounded-xl border-2 px-2 py-2.5 transition-all ${
-            selected === opt
-              ? colorMap?.[opt] || 'bg-brand-600 text-white border-brand-600 shadow-md shadow-brand-600/20'
-              : 'bg-white text-slate-500 border-slate-200 hover:border-brand-300'
-          }`}
-        >
-          {opt}
+  const opcoes = (lista, escolhida, onEscolher, rotulo) => (
+    <div className="flex flex-wrap gap-1.5" role="group" aria-label={rotulo}>
+      {lista.map((o) => (
+        <button key={o} type="button" aria-pressed={escolhida === o} onClick={() => onEscolher(escolhida === o ? '' : o)} className="opcao">
+          {CASE_COLOR_DOT[o] && <i className={`w-2.5 h-2.5 rounded-full ring-1 ring-black/25 ${CASE_COLOR_DOT[o]}`} />}
+          {o === 'Maquina' ? 'Máquina' : o}
         </button>
       ))}
     </div>
@@ -340,55 +315,214 @@ function PedidoAberto({ order, modelo, onClose, onSaved, onMoved, onDeleted, onA
   const isCaseOnly = form.product ? form.product === CASE_PRODUCT : Boolean(form.case_only);
   const showSize = form.product ? SIZED_PRODUCTS.includes(form.product) : true;
 
-  const label = 'block text-[10px] font-extrabold text-slate-400 uppercase tracking-widest mb-2';
-  const input =
-    'w-full border-2 border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-medium outline-none transition-colors focus:border-brand-500 bg-white';
+  const campo = (nome, extra = {}) => ({ className: 'campo', value: form[nome] || '', onChange: set(nome), ...extra });
+  const trocarProduto = (v) =>
+    setForm((f) => ({
+      ...f,
+      product: v,
+      case_only: v === CASE_PRODUCT ? 1 : 0,
+      product_type: v === CASE_PRODUCT ? '' : f.product_type || 'Maquina',
+      // produto sem medida não guarda tamanho
+      size: !v || SIZED_PRODUCTS.includes(v) ? f.size : ''
+    }));
+  const semNota = status === 'entregue' && !hasInvoice;
+
+  const formulario = (
+    <div className="grid sm:grid-cols-2 gap-x-3 gap-y-5 content-start">
+      <label>
+        <span className="rotulo">Cliente</span>
+        <input {...campo('customer_name', { onChange: isNew ? setCustomerName : set('customer_name') })} autoFocus={isNew && !modelo} placeholder="Nome da pessoa ou empresa" list={isNew ? 'clients-datalist' : undefined} />
+        {isNew && <datalist id="clients-datalist">{clients.map((c) => <option key={c.id} value={c.name} />)}</datalist>}
+      </label>
+      <label>
+        <span className="rotulo">WhatsApp</span>
+        <input {...campo('phone')} inputMode="tel" placeholder="51 99999-9999" />
+      </label>
+
+      <label>
+        <span className="rotulo">Entrega</span>
+        <input type="date" {...campo('due_date')} />
+      </label>
+      <label>
+        <span className="rotulo">Retirada a partir das</span>
+        <input type="time" {...campo('pickup_time')} />
+      </label>
+      <div className="sm:col-span-2 -mt-3.5 flex flex-wrap gap-1" role="group" aria-label="Atalhos da data de entrega">
+        {PRAZOS.map(([nome, data]) => (
+          <button
+            key={nome}
+            type="button"
+            title={nome.includes('úteis') ? 'Conta de segunda a sexta, sem descontar feriados' : undefined}
+            aria-pressed={form.due_date === data()}
+            onClick={() => setForm((f) => ({ ...f, due_date: data() }))}
+            className="opcao opcao-p"
+          >
+            {nome}
+          </button>
+        ))}
+      </div>
+
+      <label>
+        <span className="rotulo">Valor em R$</span>
+        <input {...campo('value')} inputMode="decimal" placeholder="150,00" />
+      </label>
+      <div>
+        <span className="rotulo">Pagamento</span>
+        <div className="flex gap-1.5" role="group" aria-label="Pagamento">
+          {PAYMENT_STATUSES.map(({ id, label }) => (
+            <button key={id} type="button" aria-pressed={(form.payment_status || 'pendente') === id} onClick={() => setForm((f) => ({ ...f, payment_status: id }))} className="opcao flex-1">{label}</button>
+          ))}
+        </div>
+      </div>
+
+      {/* "Estojo avulso" não tem placa: some o tipo de produção e o tamanho passa a ser
+          o da placa que cabe dentro dele. */}
+      <div className="sm:col-span-2">
+        <span className="rotulo">Produto</span>
+        {opcoes(PRODUCTS, form.product, trocarProduto, 'Produto')}
+      </div>
+      {showSize && (
+        <div className="sm:col-span-2">
+          <span className="rotulo">{isCaseOnly ? 'Tamanho da placa que cabe, em cm' : 'Tamanho da placa em cm'}</span>
+          {opcoes(PLATE_SIZES, form.size, (v) => setForm((f) => ({ ...f, size: v })), 'Tamanho')}
+        </div>
+      )}
+      <div>
+        <span className="rotulo">{isCaseOnly ? 'Cor do estojo' : 'Estojo'}</span>
+        {opcoes(CASE_COLORS, form.case_color, (v) => setForm((f) => ({ ...f, case_color: v })), 'Estojo')}
+      </div>
+      {!isCaseOnly && (
+        <div>
+          <span className="rotulo">Produção</span>
+          {opcoes(PRODUCT_TYPES, form.product_type, (v) => setForm((f) => ({ ...f, product_type: v })), 'Produção')}
+        </div>
+      )}
+      <label className="sm:col-span-2">
+        <span className="rotulo">Detalhes</span>
+        <textarea rows={4} {...campo('description')} className="campo resize-y leading-relaxed" placeholder="Texto da placa, quantidade, combinados com o cliente" />
+      </label>
+    </div>
+  );
+
+  const acompanhamento = !isNew && (
+    <div className="grid gap-8 content-start">
+      <section aria-labelledby="pedido-arquivos">
+        <div className="flex items-center gap-1.5">
+          <h3 id="pedido-arquivos" className="mr-auto text-[15px] font-bold text-brand-950">Arquivos</h3>
+          {[['arquivo', 'Anexar', Paperclip], ['nota_fiscal', 'Nota fiscal', Receipt]].map(([categoria, nome, Icone]) => (
+            <button key={categoria} type="button" onClick={() => pickFile(categoria)} disabled={uploading} className="btn btn-claro btn-p">
+              {uploading && uploadCategoryRef.current === categoria ? <LoaderCircle size={13} className="animate-spin" /> : <Icone size={13} />} {nome}
+            </button>
+          ))}
+          <input ref={fileInputRef} type="file" className="hidden" onChange={uploadFile} />
+        </div>
+        {semNota && <p className="mt-3 rounded-2xl bg-sun-100 px-4 py-3 text-[13px] text-yellow-800">Entregue sem nota fiscal anexada.</p>}
+        {attachments.length === 0 ? (
+          <p className="mt-2 text-[13px] text-slate-500">Nenhum arquivo. O que você anexar vai para a pasta do pedido no Google Drive.</p>
+        ) : (
+          <ul className="mt-2">
+            {attachments.map((a) => (
+              <li key={a.id} className="flex items-center gap-2.5 py-1">
+                {a.category === 'nota_fiscal' ? <Receipt size={16} strokeWidth={1.6} className="shrink-0 text-yellow-700" /> : <FileText size={16} strokeWidth={1.6} className="shrink-0 text-slate-500" />}
+                <span className="flex-1 min-w-0">
+                  <span className="block truncate text-[13px] text-brand-950">{a.name}</span>
+                  <span className="block text-xs text-slate-500">{[a.category === 'nota_fiscal' && 'Nota fiscal', formatBytes(a.size)].filter(Boolean).join(' · ')}</span>
+                </span>
+                {a.web_view_link && <a href={a.web_view_link} target="_blank" rel="noreferrer" title="Abrir no Google Drive" aria-label={`Abrir ${a.name} no Google Drive`} className="btn-icone"><ExternalLink size={15} /></a>}
+                <button type="button" onClick={() => removeAttachment(a)} title="Excluir arquivo" aria-label={`Excluir ${a.name}`} className="btn-icone perigo -ml-2 -mr-2"><Trash2 size={15} /></button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section aria-labelledby="pedido-equipe">
+        <h3 id="pedido-equipe" className="text-[15px] font-bold text-brand-950">Recados da equipe</h3>
+        {comments.length > 0 && (
+          <ul className="mt-3 grid gap-3.5">
+            {comments.map((c) => (
+              <li key={c.id} className="group">
+                <p className="flex items-center gap-2 text-xs text-slate-500">
+                  <b className="text-brand-950">{c.author || 'Alguém'}</b> {formatDateTime(c.created_at)}
+                  <button type="button" onClick={() => removeComment(c.id)} title="Excluir recado" aria-label="Excluir recado" className="ml-auto opacity-60 group-hover:opacity-100 hover:text-flame-600 transition-opacity"><Trash2 size={13} /></button>
+                </p>
+                <p className="mt-0.5 whitespace-pre-line text-[13px] leading-relaxed text-slate-700 [overflow-wrap:anywhere]">{c.body}</p>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="mt-3 flex gap-1.5">
+          <input
+            value={newComment}
+            onChange={(e) => setNewComment(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && !e.metaKey && !e.ctrlKey && postComment()}
+            placeholder={getUser() ? `Escrever como ${getUser()}` : 'Escolha seu nome no menu para escrever'}
+            aria-label="Novo recado"
+            className="campo flex-1"
+          />
+          <button type="button" onClick={postComment} disabled={postingComment || !newComment.trim()} className="btn btn-claro">{postingComment ? <LoaderCircle size={15} className="animate-spin" /> : 'Enviar'}</button>
+        </div>
+      </section>
+
+      <section aria-labelledby="pedido-whats">
+        <h3 id="pedido-whats" className="text-[15px] font-bold text-brand-950">Avisos no WhatsApp</h3>
+        {messages.length === 0 ? (
+          <p className="mt-1.5 text-[13px] text-slate-500">Nenhum aviso enviado. Eles saem quando o pedido vai para Pronto ou Entregue.</p>
+        ) : (
+          <ul className="mt-3 grid gap-3.5">
+            {messages.map((m) => (
+              <li key={m.id}>
+                <p className="flex items-center gap-2 text-xs text-slate-500">
+                  <span className={`selo ${m.success ? 'verde' : 'vermelho'}`}>{m.success ? 'Enviado' : 'Falhou'}</span>
+                  {COLUMNS.find((c) => c.id === m.status_trigger)?.title || m.status_trigger}
+                  <span className="ml-auto">{formatDateTime(m.created_at)}</span>
+                </p>
+                <p className={`mt-1 text-[13px] leading-relaxed ${m.success ? 'text-slate-600 line-clamp-2 whitespace-pre-line' : 'text-flame-600'}`}>{m.success ? m.body : m.error}</p>
+              </li>
+            ))}
+          </ul>
+        )}
+        {(status === 'pronto' || status === 'entregue') && <button type="button" onClick={resend} className="btn btn-claro btn-p mt-3">Reenviar o aviso desta etapa</button>}
+      </section>
+
+      {(order.created_by || order.updated_by) && (
+        <p className="text-xs text-slate-500">
+          {[order.created_by && `Criado por ${order.created_by}`, order.updated_by && order.updated_by !== order.created_by && `alterado por ${order.updated_by}`].filter(Boolean).join(', ')}
+        </p>
+      )}
+    </div>
+  );
 
   return createPortal(
-    <div
-      className="fixed inset-0 bg-brand-950/60 backdrop-blur-sm z-40 flex items-center justify-center p-2 sm:p-4"
-      onMouseDown={(e) => e.target === e.currentTarget && fechar()}
-    >
+    <div className="fixed inset-0 bg-brand-950/60 z-40 flex items-end sm:items-center justify-center sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && fechar()}>
       <div
         role="dialog"
         data-janela-pedido=""
         aria-modal="true"
         aria-label={isNew ? 'Novo pedido' : `Pedido ${order.order_number}`}
-        className="bg-white rounded-[1.75rem] shadow-2xl w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden animate-fade-up"
+        className={`bg-white rounded-t-[1.75rem] sm:rounded-[1.75rem] shadow-2xl w-full ${isNew ? 'max-w-2xl' : 'max-w-5xl'} h-[96dvh] ${isNew ? 'sm:h-auto' : 'sm:h-[92dvh]'} sm:max-h-[92dvh] flex flex-col overflow-hidden animate-fade-up`}
       >
-        <div className="px-4 sm:px-6 py-4 flex items-center justify-between border-b border-black/5">
-          <div className="flex items-center gap-3">
-            <img src="/logo.png" alt="" className="w-9 h-9 object-contain" />
-            <h2 className="font-extrabold tracking-tight text-brand-950">
-              {isNew ? 'Novo Pedido' : `Pedido ${order.order_number}`}
-              {!isNew && Boolean(order.archived) && <span className="ml-2 text-xs font-medium text-slate-400">arquivado</span>}
-              {modelo && <span className="ml-2 text-xs font-medium text-slate-400">cópia do {modelo.order_number}</span>}
-            </h2>
-            {!isNew && order.pickup_code && (
-              <button
-                onClick={() => {
-                  navigator.clipboard?.writeText(order.pickup_code);
-                  toast(`Código de retirada ${order.pickup_code} copiado!`, 'success', 2500);
-                }}
-                title="Código de retirada — clique para copiar"
-                className="flex items-center gap-1.5 text-xs font-extrabold text-brand-800 bg-brand-50 hover:bg-brand-100 px-3 py-1.5 rounded-full tracking-widest transition-colors"
-              >
-                <KeyRound size={13} /> {order.pickup_code}
-              </button>
-            )}
+        <header className="shrink-0 px-5 sm:px-7 pt-4 sm:pt-5 pb-4 flex flex-wrap items-center gap-x-2 gap-y-3">
+          <div className="flex-1 min-w-0">
+            <h2 className="text-[22px] leading-tight text-brand-950 truncate">{isNew ? 'Novo pedido' : form.customer_name || order.customer_name}</h2>
+            <p className="mt-0.5 text-[13px] text-slate-500 truncate">
+              {isNew ? (modelo?.order_number ? `Cópia do ${modelo.order_number}, sem data nem pagamento` : modelo ? 'Dados do contato já preenchidos' : 'Entra em Novo no quadro') : [order.order_number, resumoProduto(form), Boolean(order.archived) && 'arquivado'].filter(Boolean).join(' · ')}
+            </p>
           </div>
-          <button
-            onClick={fechar}
-            aria-label="Fechar"
-            className="p-2 rounded-full text-slate-400 hover:text-brand-950 hover:bg-black/5 transition-colors"
-          >
-            <X size={19} />
-          </button>
-        </div>
-
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-[#F7F8F3] grid grid-cols-2 gap-4">
+          {!isNew && order.pickup_code && (
+            <button
+              type="button"
+              onClick={() => navigator.clipboard?.writeText(order.pickup_code).then(() => toast(`Código de retirada ${order.pickup_code} copiado.`, 'success', 2500))}
+              title="Código de retirada. Clique para copiar"
+              className="btn btn-claro btn-p hidden sm:inline-flex"
+            >
+              Retirada <span className="font-mono">{order.pickup_code}</span>
+            </button>
+          )}
+          {!isNew && form.phone && <button type="button" onClick={() => openWhatsApp(form.phone)} className="btn btn-claro btn-p"><MessageCircle size={14} /> WhatsApp</button>}
+          <button type="button" onClick={fechar} aria-label="Fechar" className="btn-icone -mr-2.5"><X size={19} /></button>
           {!isNew && !order.archived && (
-            <div className="col-span-2 grid grid-cols-4 gap-1 p-1 rounded-2xl bg-white border border-black/5" role="group" aria-label="Etapa do pedido">
+            <div className="w-full grid grid-cols-4 gap-1 rounded-full bg-slate-100 p-1" role="group" aria-label="Etapa do pedido">
               {COLUMNS.map((col) => (
                 <button
                   key={col.id}
@@ -396,410 +530,47 @@ function PedidoAberto({ order, modelo, onClose, onSaved, onMoved, onDeleted, onA
                   onClick={() => mover(col)}
                   aria-pressed={status === col.id}
                   disabled={Boolean(movendo)}
-                  className={`min-h-10 rounded-xl px-1 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${
-                    status === col.id ? 'bg-brand-600 text-white' : 'text-slate-600 hover:bg-brand-50'
-                  }`}
+                  className={`min-h-9 rounded-full px-1 text-[13px] flex items-center justify-center gap-2 transition-colors ${status === col.id ? 'bg-white text-brand-950 font-bold shadow-sm' : 'text-slate-600 hover:text-brand-950'}`}
                 >
-                  {movendo === col.id ? <LoaderCircle size={13} className="animate-spin" /> : null}
-                  {col.id === 'novo' ? 'Novo' : col.id === 'pronto' ? 'Pronto' : col.id === 'entregue' ? 'Entregue' : 'Produção'}
+                  {movendo === col.id ? <LoaderCircle size={13} className="animate-spin" /> : <i className={`hidden sm:block w-2 h-2 rounded-full ${col.color}`} />}
+                  <span className="truncate">{col.id === 'producao' ? <><span className="sm:hidden">Produção</span><span className="hidden sm:inline">{col.title}</span></> : col.title}</span>
                 </button>
               ))}
             </div>
           )}
-          <div className="col-span-2 sm:col-span-1">
-            <label className={label}>Nome do Cliente *</label>
-            <input
-              className={input}
-              value={form.customer_name}
-              onChange={isNew ? setCustomerName : set('customer_name')}
-              placeholder="Nome do cliente"
-              list={isNew ? 'clients-datalist' : undefined}
-            />
-            {isNew && (
-              <datalist id="clients-datalist">
-                {clients.map((c) => (
-                  <option key={c.id} value={c.name} />
-                ))}
-              </datalist>
-            )}
-          </div>
-          <div className="col-span-2 sm:col-span-1">
-            <label className={label}>Telefone (WhatsApp)</label>
-            <input className={input} value={form.phone} onChange={set('phone')} placeholder="5551999999999" />
-          </div>
-          <div className="col-span-2 sm:col-span-1">
-            <label className={label}>Data de Entrega</label>
-            <input type="date" className={input} value={form.due_date || ''} onChange={set('due_date')} />
-            {isNew && (
-              <div className="mt-1.5 flex flex-wrap gap-1">
-                {PRAZOS.map(([nome, data]) => (
-                  <button
-                    key={nome}
-                    type="button"
-                    title={nome.includes('úteis') ? 'Conta de segunda a sexta, sem descontar feriados' : undefined}
-                    onClick={() => setForm((f) => ({ ...f, due_date: data() }))}
-                    className={`min-h-8 px-2.5 rounded-full text-[11px] font-bold transition-colors ${
-                      form.due_date === data() ? 'bg-brand-600 text-white' : 'bg-white border border-black/5 text-slate-600 hover:border-brand-300'
-                    }`}
-                  >
-                    {nome}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-          <div className="col-span-2 sm:col-span-1">
-            <label className={label}>Retirada a partir das</label>
-            <input type="time" className={input} value={form.pickup_time || ''} onChange={set('pickup_time')} />
-          </div>
-          <div className="col-span-2 sm:col-span-1">
-            <label className={label}>Valor (R$)</label>
-            <input className={input} inputMode="decimal" value={form.value || ''} onChange={set('value')} placeholder="150,00" />
-          </div>
-          <div className="col-span-2 sm:col-span-1">
-            <label className={label}>Pagamento</label>
-            <div className="grid grid-cols-3 gap-2">
-              {PAYMENT_STATUSES.map(({ id, label: lbl }) => {
-                const selected = (form.payment_status || 'pendente') === id;
-                const activeStyle = {
-                  pendente: 'bg-slate-600 text-white border-slate-600 shadow-md',
-                  sinal: 'bg-sun-100 text-yellow-800 border-sun-400',
-                  pago: 'bg-brand-600 text-white border-brand-600 shadow-md shadow-brand-600/20'
-                }[id];
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => setForm((f) => ({ ...f, payment_status: id }))}
-                    className={`text-xs font-bold rounded-xl border-2 px-2 py-2.5 transition-all ${
-                      selected ? activeStyle : 'bg-white text-slate-500 border-slate-200 hover:border-brand-300'
-                    }`}
-                  >
-                    {lbl}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-          {/* Produto vendido. "Estojo avulso" não tem placa: some o tipo de produção
-              e o tamanho passa a ser o da placa que cabe dentro dele. */}
-          <div className="col-span-2">
-            <label className={label}>
-              <Package size={11} className="inline -mt-0.5 mr-1" />
-              Produto
-            </label>
-            {choice(
-              PRODUCTS,
-              form.product,
-              (v) =>
-                setForm((f) => ({
-                  ...f,
-                  product: v,
-                  case_only: v === CASE_PRODUCT ? 1 : 0,
-                  product_type: v === CASE_PRODUCT ? '' : f.product_type || 'Maquina',
-                  // produto sem medida não guarda tamanho
-                  size: !v || SIZED_PRODUCTS.includes(v) ? f.size : ''
-                })),
-              null,
-              'grid-cols-2 sm:grid-cols-3'
-            )}
-          </div>
+        </header>
 
-          {!isCaseOnly && (
-            <div className="col-span-2 sm:col-span-1">
-              <label className={label}>Produção</label>
-              {choice(PRODUCT_TYPES, form.product_type, (v) => setForm((f) => ({ ...f, product_type: v })))}
-            </div>
-          )}
-
-          <div className="col-span-2 sm:col-span-1">
-            <label className={label}>{isCaseOnly ? 'Cor do estojo' : 'Estojo'}</label>
-            {choice(CASE_COLORS, form.case_color, (v) => setForm((f) => ({ ...f, case_color: v })), {
-              Preto: 'bg-brand-950 text-white border-brand-950 shadow-md',
-              Azul: 'bg-blue-100 text-blue-800 border-blue-500',
-              Vermelho: 'bg-flame-100 text-flame-700 border-flame-500'
-            })}
-          </div>
-
-          {showSize && (
-            <div className="col-span-2 sm:col-span-1">
-              <label className={label}>
-                Tamanho{' '}
-                <span className="normal-case tracking-normal text-slate-400">
-                  {isCaseOnly ? '(placa que cabe)' : 'da placa (cm)'}
-                </span>
-              </label>
-              {choice(PLATE_SIZES, form.size, (v) => setForm((f) => ({ ...f, size: v })))}
-            </div>
-          )}
-          <div className="col-span-2">
-            <label className={label}>Descrição</label>
-            <textarea
-              className={`${input} h-24 resize-none`}
-              value={form.description || ''}
-              onChange={set('description')}
-              placeholder="Detalhes do pedido..."
-            />
-          </div>
-
-          {!isNew && (
-            <div className="col-span-2">
-              <div className="flex items-center gap-3 mb-2 flex-wrap">
-                <label className={`${label} mb-0 mr-auto`}>Arquivos do pedido (Google Drive)</label>
-                <button
-                  onClick={() => pickFile('arquivo')}
-                  disabled={uploading}
-                  className="flex items-center gap-1.5 text-xs font-extrabold text-brand-700 hover:text-brand-900 transition-colors disabled:opacity-60"
-                >
-                  {uploading && uploadCategoryRef.current === 'arquivo' ? (
-                    <LoaderCircle size={13} className="animate-spin" />
-                  ) : (
-                    <Paperclip size={13} />
-                  )}
-                  Anexar arquivo
-                </button>
-                <button
-                  onClick={() => pickFile('nota_fiscal')}
-                  disabled={uploading}
-                  className="flex items-center gap-1.5 text-xs font-extrabold text-yellow-700 hover:text-yellow-900 transition-colors disabled:opacity-60"
-                >
-                  {uploading && uploadCategoryRef.current === 'nota_fiscal' ? (
-                    <LoaderCircle size={13} className="animate-spin" />
-                  ) : (
-                    <Receipt size={13} />
-                  )}
-                  Anexar NF
-                </button>
-                <input ref={fileInputRef} type="file" className="hidden" onChange={uploadFile} />
-              </div>
-
-              {status === 'entregue' && !hasInvoice && (
-                <div className="flex items-start gap-2.5 bg-sun-100 border border-sun-300/60 rounded-xl px-3.5 py-3 mb-2.5">
-                  <FileWarning size={16} className="text-yellow-700 shrink-0 mt-0.5" />
-                  <p className="text-xs font-bold text-yellow-800 leading-relaxed">
-                    Pedido entregue sem nota fiscal anexada. Use o botão{' '}
-                    <span className="whitespace-nowrap">"Anexar NF"</span> acima para regularizar.
-                  </p>
-                </div>
-              )}
-
-              {attachments.length === 0 ? (
-                <p className="text-xs font-medium text-slate-400">
-                  Nenhum arquivo ainda. Os anexos ficam numa pasta do pedido no seu Google Drive.
-                </p>
-              ) : (
-                <ul className="space-y-2">
-                  {attachments.map((a) => (
-                    <li
-                      key={a.id}
-                      className="bg-white border border-black/5 rounded-xl px-3.5 py-2.5 text-xs flex items-center gap-3 shadow-sm"
-                    >
-                      {a.category === 'nota_fiscal' ? (
-                        <Receipt size={15} className="text-yellow-600 shrink-0" />
-                      ) : (
-                        <FileText size={15} className="text-brand-600 shrink-0" />
-                      )}
-                      <span className="flex-1 min-w-0 truncate font-bold text-brand-950">{a.name}</span>
-                      {a.category === 'nota_fiscal' && (
-                        <span className="text-[9px] font-extrabold uppercase bg-sun-100 text-yellow-700 px-2 py-0.5 rounded-full shrink-0">
-                          NF
-                        </span>
-                      )}
-                      {a.size && <span className="text-slate-400 font-medium shrink-0">{formatBytes(a.size)}</span>}
-                      {a.web_view_link && (
-                        <a
-                          href={a.web_view_link}
-                          target="_blank"
-                          rel="noreferrer"
-                          title="Abrir no Google Drive"
-                          className="p-1.5 rounded-full text-brand-600 hover:bg-brand-50 transition-colors shrink-0"
-                        >
-                          <ExternalLink size={14} />
-                        </a>
-                      )}
-                      <button
-                        onClick={() => removeAttachment(a)}
-                        title="Excluir arquivo"
-                        className="p-1.5 rounded-full text-flame-500 hover:bg-flame-50 transition-colors shrink-0"
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
-
-          {!isNew && (
-            <div className="col-span-2">
-              <label className={label}>Comentários da equipe</label>
-              {comments.length > 0 && (
-                <ul className="space-y-2 mb-2.5">
-                  {comments.map((c) => (
-                    <li key={c.id} className="flex gap-2.5 group">
-                      <span
-                        className="w-7 h-7 rounded-full flex items-center justify-center text-white font-extrabold text-[11px] shrink-0 mt-0.5"
-                        style={{ backgroundColor: colorFor(c.author || '?') }}
-                        title={c.author || 'Sem autor'}
-                      >
-                        {(c.author || '?').charAt(0).toUpperCase()}
-                      </span>
-                      <div className="flex-1 min-w-0 bg-white border border-black/5 rounded-xl px-3 py-2 shadow-sm">
-                        <div className="flex items-center gap-2 mb-0.5">
-                          <span className="text-xs font-extrabold text-brand-900">{c.author || 'Alguém'}</span>
-                          <span className="text-[10px] font-medium text-slate-400 ml-auto">
-                            {formatDateTime(c.created_at)}
-                          </span>
-                          <button
-                            onClick={() => removeComment(c.id)}
-                            title="Excluir comentário"
-                            className="opacity-0 group-hover:opacity-100 text-flame-500 hover:text-flame-700 transition-opacity"
-                          >
-                            <Trash2 size={12} />
-                          </button>
-                        </div>
-                        <p className="text-xs text-slate-600 whitespace-pre-line leading-relaxed">{c.body}</p>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <div className="flex gap-2">
-                <input
-                  value={newComment}
-                  onChange={(e) => setNewComment(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && postComment()}
-                  placeholder={getUser() ? `Comentar como ${getUser()}...` : 'Escolha seu nome no menu para comentar'}
-                  className={`${input} flex-1`}
-                />
-                <button
-                  onClick={postComment}
-                  disabled={postingComment || !newComment.trim()}
-                  className="px-4 rounded-xl bg-brand-600 hover:bg-brand-700 text-white flex items-center gap-1.5 text-sm font-bold disabled:opacity-50"
-                >
-                  {postingComment ? <LoaderCircle size={15} className="animate-spin" /> : <MessageSquare size={15} />}
-                </button>
-              </div>
-            </div>
-          )}
-
-          {!isNew && (order.created_by || order.updated_by) && (
-            <div className="col-span-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-medium text-slate-400">
-              {order.created_by && (
-                <span>
-                  Criado por <span className="font-bold text-slate-600">{order.created_by}</span>
-                </span>
-              )}
-              {order.updated_by && order.updated_by !== order.created_by && (
-                <span>
-                  Última alteração por <span className="font-bold text-slate-600">{order.updated_by}</span>
-                </span>
-              )}
-            </div>
-          )}
-
-          {!isNew && (
-            <div className="col-span-2">
-              <label className={label}>Mensagens WhatsApp enviadas</label>
-              {messages.length === 0 ? (
-                <p className="text-xs font-medium text-slate-400">Nenhuma mensagem enviada ainda.</p>
-              ) : (
-                <ul className="space-y-2">
-                  {messages.map((m) => (
-                    <li key={m.id} className="bg-white border border-black/5 rounded-xl p-3.5 text-xs shadow-sm">
-                      <div className="flex items-center gap-2 mb-1.5">
-                        {m.success ? (
-                          <CheckCircle2 size={14} className="text-brand-600" />
-                        ) : (
-                          <XCircle size={14} className="text-flame-600" />
-                        )}
-                        <span className="font-extrabold uppercase tracking-wide text-brand-900">
-                          {m.status_trigger}
-                        </span>
-                        <span className="text-slate-400 font-medium ml-auto">{formatDateTime(m.created_at)}</span>
-                      </div>
-                      {m.success ? (
-                        <p className="text-slate-500 line-clamp-2 whitespace-pre-line leading-relaxed">{m.body}</p>
-                      ) : (
-                        <p className="text-flame-600 font-medium">{m.error}</p>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {(status === 'pronto' || status === 'entregue') && (
-                <button
-                  onClick={resend}
-                  className="mt-3 flex items-center gap-1.5 text-xs font-extrabold text-brand-700 hover:text-brand-900 transition-colors"
-                >
-                  <Send size={13} /> Reenviar mensagem da etapa atual
-                </button>
-              )}
-            </div>
-          )}
+        <div className={`flex-1 min-h-0 overflow-y-auto border-t border-black/5 ${isNew ? '' : 'lg:overflow-hidden lg:grid lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]'}`}>
+          <div className="px-5 sm:px-7 py-6 lg:overflow-y-auto">{formulario}</div>
+          {!isNew && <div className="px-5 sm:px-7 py-6 bg-slate-50 lg:overflow-y-auto lg:border-l border-black/5">{acompanhamento}</div>}
         </div>
 
-        <div className="px-3 sm:px-6 py-3 sm:py-4 border-t border-black/5 flex flex-wrap items-center gap-0.5 sm:gap-2 bg-white">
-          {!isNew && (
-            <>
-              <button
-                onClick={remove}
-                title="Excluir pedido"
-                className="p-2.5 rounded-full text-flame-600 hover:bg-flame-50 transition-colors"
-              >
-                <Trash2 size={16} />
-              </button>
-              <button
-                onClick={toggleArchive}
-                title={order.archived ? 'Restaurar para o quadro' : 'Arquivar pedido'}
-                className={`p-2.5 rounded-full transition-colors ${
-                  order.archived
-                    ? 'text-brand-600 hover:bg-brand-50'
-                    : 'text-slate-400 hover:bg-black/5 hover:text-brand-950'
-                }`}
-              >
-                {order.archived ? <RotateCcw size={16} /> : <Archive size={16} />}
-              </button>
-              <button
-                onClick={() => imprimirFicha({ ...order, ...form })}
-                title="Imprimir ficha de produção"
-                aria-label="Imprimir ficha de produção"
-                className="p-2.5 rounded-full text-slate-500 hover:bg-black/5 hover:text-brand-950 transition-colors"
-              >
-                <Printer size={16} />
-              </button>
-              <button
-                onClick={() => {
-                  if (alterado && !confirm('Repetir sem salvar o que você digitou neste pedido?')) return;
+        {error && <p role="alert" className="shrink-0 bg-flame-50 px-5 sm:px-7 py-2.5 text-[13px] text-flame-700">{error}</p>}
+        <footer className="shrink-0 px-4 sm:px-6 py-3 border-t border-black/5 flex items-center gap-0.5">
+          {!isNew &&
+            [
+              [Printer, 'Imprimir ficha', () => imprimirFicha({ ...order, ...form })],
+              [
+                Copy,
+                'Repetir',
+                async () => {
+                  if (alterado && !(await confirmar('Repetir sem salvar?\n\nO que você digitou neste pedido se perde.', { acao: 'Repetir', cancelar: 'Voltar' }))) return;
                   onRepetir({ ...order });
-                }}
-                title="Repetir pedido: abre um novo com os mesmos dados"
-                aria-label="Repetir pedido"
-                className="p-2.5 rounded-full text-slate-500 hover:bg-black/5 hover:text-brand-950 transition-colors"
-              >
-                <Copy size={16} />
+                }
+              ],
+              [order.archived ? RotateCcw : Archive, order.archived ? 'Voltar ao quadro' : 'Arquivar', toggleArchive],
+              [Trash2, 'Excluir', remove, 'perigo']
+            ].map(([Icone, nome, fazer, classe = '']) => (
+              <button key={nome} type="button" onClick={fazer} title={nome} aria-label={nome} className={`btn btn-nu ${classe} !px-2.5 sm:!px-3`}>
+                <Icone size={16} strokeWidth={1.7} /> <span className="hidden md:inline">{nome}</span>
               </button>
-            </>
-          )}
-          {error && <p className="text-sm font-semibold text-flame-600 ml-2">{error}</p>}
-          <div className="ml-auto flex gap-2">
-            <button
-              onClick={fechar}
-              className="hidden sm:block px-5 py-2.5 rounded-full text-sm font-bold text-slate-500 hover:bg-black/5 transition-colors"
-            >
-              Cancelar
-            </button>
-            <button
-              onClick={save}
-              disabled={saving}
-              className="px-6 py-2.5 rounded-full text-sm font-extrabold text-white bg-brand-600 hover:bg-brand-700 flex items-center gap-2 shadow-lg shadow-brand-600/25 transition-all hover:-translate-y-0.5 disabled:opacity-60 disabled:hover:translate-y-0"
-            >
-              {saving ? <LoaderCircle size={16} className="animate-spin" /> : <Save size={16} />}
-              {isNew ? 'Criar Pedido' : 'Salvar'}
-            </button>
-          </div>
-        </div>
+            ))}
+          <span className="ml-auto" />
+          <button type="button" onClick={fechar} className="btn btn-nu hidden sm:inline-flex">Cancelar</button>
+          <button type="button" onClick={save} disabled={saving} className="btn btn-tinta">
+            {saving && <LoaderCircle size={15} className="animate-spin" />} {isNew ? 'Criar pedido' : 'Salvar'}
+          </button>
+        </footer>
       </div>
     </div>,
     document.body

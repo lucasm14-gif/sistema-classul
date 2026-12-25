@@ -41,6 +41,8 @@ WhatsApp Web ──(extensão Chrome)──▶ Sistema (Vercel: React + API serv
 | `api/index.js` | App Express único, exportado como função serverless da Vercel. Todas as rotas `/api/*`. |
 | `lib/` | Lógica do backend: `db.js` (Postgres + `ensureSchema`, migrações com `ADD COLUMN IF NOT EXISTS`), `orders.js`, `whatsapp.js` (Evolution), `google.js` (Drive), `hermes*.js` (bot), `atendimento.js`, `quotes.js` (orçamento PDF), `plates.js`, `pluggy.js` (finanças), `study*.js`/`ideal.js` (área Ideal), `emails.js` (caixa @classul.com.br por SSH com a ponte `tools/email/ponte.py`, que roda na hospedagem; as mensagens não vão para o banco), `nfe/` (notas fiscais). |
 | `web/` | Frontend React 19 + Vite + Tailwind v4. Abas em `web/src/components/*.jsx`, chamadas à API em `web/src/api.js`. |
+| `web/src/rota.js` | Endereço das telas: `#aba/visão/item` (ex.: `#atendimento/fila/agente-12`, `#board/lista/sem-data`). Use `irPara()` e `useRota()`. |
+| `web/src/ui.jsx`, `index.css`, `confirmar.js` | Peças comuns: `Segmento`, `Abertura`, `Vazio`; classes `.cartao .btn .campo .rotulo .selo .opcao`; `confirmar()`/`perguntar()` no lugar de `confirm`/`prompt`. |
 | `extension/` | Extensão Chrome MV3 para o WhatsApp Web (React sob demanda). Versão em `extension/public/manifest.json`. |
 | `server/` | Versão antiga para VPS/Docker. **Não é o que roda em produção.** |
 | `conector-mimaki/` | Conector da impressora UV Mimaki UJF-3042FX (C#, compilado no próprio Windows pelo `instalar.bat`). Roda no computador ligado à máquina pelo USB e atende a aba Mimaki em `http://127.0.0.1:47042`. Só aceita pedidos vindos do endereço de produção. |
@@ -61,6 +63,10 @@ Deploy: `vercel.json` → build `cd web && npm install && npm run build`, saída
 - Datas e relatórios no fuso `America/Sao_Paulo`. Valores em dinheiro podem vir como TEXT: parse em JS.
 - Modais usam `createPortal(document.body)`. Modo escuro: variáveis + overrides em `web/src/index.css`.
 - Kanban: `novo → producao → pronto → entregue`. WhatsApp automático só em `pronto` e `entregue`.
+  Ações em vários pedidos de uma vez nunca movem para essas duas etapas.
+- Telas principais: **Hoje** (o que espera alguém e entregas da semana), **Atendimento** (Fila, Conversas,
+  Hermes, Simulador) e **Pedidos** (Quadro, Lista, Arquivados). A fila vem de `GET /api/painel`
+  (`lib/painel.js`), que só lê.
 - Conteúdo da extensão (mensagens rápidas, fotos, catálogo) vem da API
   (`GET /api/extension/config`). Mudar **dado** não exige nova versão; mudar **código** da
   extensão exige subir a versão no `manifest.json`, e o Lucas recarrega manualmente.
@@ -105,9 +111,8 @@ node smoke-test.mjs
 node smoke-test-quotes.mjs   # etc.
 ```
 
-> Os `smoke-test-*.mjs` têm `const ROOT = '/Users/lucasmac/...'` fixo. Fora do Mac do Lucas,
-> troque por `new URL('.', import.meta.url).pathname` (ou rode a partir da raiz com o caminho
-> ajustado). **Nunca** rode `smoke-test-real-db.mjs`: ele usa o banco de produção.
+> Os `smoke-test-*.mjs` usam a pasta em que estão, então valem para qualquer clone. Os de Hermes e
+> uploader usam porta fixa: rode-os um por vez. **Nunca** rode `smoke-test-real-db.mjs`: ele usa o banco de produção.
 
 `dev-server.mjs` também lê o `.env` real e, portanto, escreve em produção. Não use para testes
 com escrita.

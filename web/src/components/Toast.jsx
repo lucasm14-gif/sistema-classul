@@ -25,13 +25,13 @@ export function ToastProvider({ children }) {
   return (
     <ToastContext.Provider value={push}>
       {children}
-      <div role="status" aria-live="polite" className="avisos fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm">
+      <div role="status" aria-live="polite" className="avisos fixed top-4 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-2 w-max max-w-[min(28rem,calc(100vw-1.5rem))]">
         {toasts.map(({ id, message, type }) => {
           const { bg, Icon } = STYLES[type] || STYLES.info;
           return (
             <div
               key={id}
-              className={`${bg} text-white px-4 py-3 rounded-2xl shadow-2xl flex items-start gap-3 text-sm font-semibold animate-[slideIn_.25s_ease-out]`}
+              className={`${bg} text-white pl-4 pr-3.5 py-3 rounded-[1.4rem] shadow-2xl flex items-start gap-3 text-sm animate-[slideIn_.3s_cubic-bezier(.16,1,.3,1)]`}
             >
               <Icon size={18} className="shrink-0 mt-0.5" />
               <span className="whitespace-pre-line">{message}</span>
@@ -46,7 +46,7 @@ export function ToastProvider({ children }) {
           );
         })}
       </div>
-      <style>{`@keyframes slideIn { from { transform: translateX(40px); opacity: 0 } to { transform: none; opacity: 1 } }`}</style>
+      <style>{`@keyframes slideIn { from { transform: translateY(-16px); opacity: 0 } to { transform: none; opacity: 1 } }`}</style>
     </ToastContext.Provider>
   );
 }

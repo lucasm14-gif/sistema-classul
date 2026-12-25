@@ -1,5 +1,5 @@
 // Testa buildFinanceSummary com respostas simuladas da Pluggy (sem rede real).
-const ROOT = '/Users/lucasmac/Desktop/sistema classul';
+const ROOT = decodeURIComponent(new URL('.', import.meta.url).pathname).replace(/\/$/, '');
 
 const now = new Date();
 const ymd = (d) => {

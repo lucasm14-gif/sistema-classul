@@ -1,11 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { KeyRound, LoaderCircle, UserPlus } from 'lucide-react';
+import { LoaderCircle, UserPlus } from 'lucide-react';
 import { api, entrouComPin, guardarNomes } from '../api';
 import { useToast } from './Toast';
 import { colorFor } from './UserPicker';
 
-const input =
-  'w-full border-2 border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-medium outline-none transition-colors focus:border-brand-500 bg-white';
+const input = 'campo';
 
 // Quem entra no sistema e com qual PIN. Mudar o acesso pede a senha geral, a não ser
 // que a pessoa já tenha entrado com ela.
@@ -72,11 +71,8 @@ export default function AcessoEquipe({ onAuthError }) {
   };
 
   return (
-    <section className="bg-white rounded-3xl shadow-sm border border-black/5 p-6 sm:p-7">
-      <h3 className="font-extrabold tracking-tight text-brand-950 mb-1 flex items-center gap-2">
-        <span className="w-8 h-8 rounded-xl bg-brand-100 text-brand-700 flex items-center justify-center">
-          <KeyRound size={15} />
-        </span>
+    <section className="cartao p-5 sm:p-7">
+      <h3 className="text-[17px] font-bold text-brand-950 mb-1 flex items-center gap-2">
         Acesso da equipe
       </h3>
       <p className="text-xs font-medium text-slate-500 mb-4">
@@ -155,7 +151,7 @@ export default function AcessoEquipe({ onAuthError }) {
 
       <form onSubmit={adicionar} className="mt-3 flex gap-2">
         <input value={novo} onChange={(e) => setNovo(e.target.value)} placeholder="Nome de quem vai usar o sistema" aria-label="Nome do novo funcionário" className={input} />
-        <button disabled={!novo.trim() || salvando} className="shrink-0 px-4 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-bold flex items-center gap-2 disabled:opacity-50">
+        <button disabled={!novo.trim() || salvando} className="btn btn-tinta shrink-0">
           <UserPlus size={15} /> Adicionar
         </button>
       </form>

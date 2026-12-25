@@ -1,24 +1,26 @@
 import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
-import { FileText, Layers, KanbanSquare, Settings as SettingsIcon, LogOut, Archive, Users, ChartColumn, MousePointerClick, MessagesSquare, Wallet, Sun, Moon, Puzzle, Inbox as InboxIcon, ReceiptText, Clock3, Mail, Sparkles, Search, Menu, X, Printer } from 'lucide-react';
-import Board from './components/Board';
+import { FileText, Layers, KanbanSquare, Settings as SettingsIcon, LogOut, Users, ChartColumn, MousePointerClick, MessagesSquare, Wallet, Sun, Moon, Puzzle, ReceiptText, Mail, Search, Menu, X, Printer, SunMedium } from 'lucide-react';
+import Hoje from './components/Hoje';
 import Login from './components/Login';
 import { IdealMark } from './ideal/mark';
 import UserPicker from './components/UserPicker';
 import PilulaMenu from './components/PilulaMenu';
 import { ToastProvider } from './components/Toast';
-import { getToken, clearToken, sairDoSistema, AuthError } from './api';
+import { getToken, getUser, clearToken, sairDoSistema, AuthError } from './api';
+import { PainelProvider, usePainel } from './painel';
+import { irPara, useRota } from './rota';
 import { isDark, toggleTheme } from './theme';
 import { useCelular } from './useCelular';
 
-// O menu segue o caminho do pedido: produzir, vender, atender, administrar.
+// O que se usa o dia inteiro vem primeiro e sem título; o resto, pelo assunto.
 const GRUPOS = [
   {
-    nome: 'Produção',
+    nome: '',
     itens: [
+      { id: 'hoje', label: 'Hoje', icon: SunMedium },
+      { id: 'atendimento', label: 'Atendimento', icon: MessagesSquare },
       { id: 'board', label: 'Pedidos', icon: KanbanSquare },
-      { id: 'mimaki', label: 'Mimaki', icon: Printer },
-      { id: 'clients', label: 'Clientes', icon: Users },
-      { id: 'archived', label: 'Arquivados', icon: Archive }
+      { id: 'clients', label: 'Clientes', icon: Users }
     ]
   },
   {
@@ -26,43 +28,38 @@ const GRUPOS = [
     itens: [
       { id: 'quotes', label: 'Orçamento', icon: FileText },
       { id: 'notas', label: 'Notas fiscais', icon: ReceiptText },
+      { id: 'emails', label: 'E-mails', icon: Mail }
+    ]
+  },
+  {
+    nome: 'Produção',
+    itens: [
+      { id: 'mimaki', label: 'Mimaki', icon: Printer },
+      { id: 'site-plates', label: 'Placas do site', icon: Layers }
+    ]
+  },
+  {
+    nome: 'Gestão',
+    itens: [
       { id: 'dashboard', label: 'Faturamento', icon: ChartColumn },
-      { id: 'finance', label: 'Finanças', icon: Wallet }
-    ]
-  },
-  {
-    nome: 'Atendimento',
-    itens: [
-      { id: 'emails', label: 'E-mails', icon: Mail },
-      { id: 'inbox', label: 'Recebidos', icon: InboxIcon },
-      { id: 'site-plates', label: 'Placas do site', icon: Layers },
-      { id: 'leads', label: 'Leads', icon: MousePointerClick },
-      { id: 'agentes', label: 'Agentes', icon: Sparkles },
-      { id: 'testes', label: 'Testar atendente', icon: MessagesSquare }
-    ]
-  },
-  {
-    nome: 'Sistema',
-    itens: [
-      { id: 'extension', label: 'Extensão', icon: Puzzle },
-      { id: 'settings', label: 'Configurações', icon: SettingsIcon }
+      { id: 'finance', label: 'Finanças', icon: Wallet },
+      { id: 'leads', label: 'Leads do site', icon: MousePointerClick }
     ]
   }
 ];
-const TABS = GRUPOS.flatMap((g) => g.itens);
-const NO_RODAPE = ['board', 'clients', 'quotes', 'notas'].map((id) => TABS.find((t) => t.id === id));
+// Mexidas de vez em quando: ficam no rodapé do menu, só com o ícone.
+const SISTEMA = [
+  { id: 'settings', label: 'Configurações', icon: SettingsIcon },
+  { id: 'extension', label: 'Extensão do WhatsApp', icon: Puzzle }
+];
+const TABS = [...GRUPOS.flatMap((g) => g.itens), ...SISTEMA];
+const NO_RODAPE = ['hoje', 'atendimento', 'board', 'notas'].map((id) => TABS.find((t) => t.id === id));
 
-// A aba fica no endereço (#clients): recarregar mantém a tela e o botão voltar funciona.
-const abaDoEndereco = () => {
-  const id = window.location.hash.slice(1);
-  return TABS.some((t) => t.id === id) ? id : 'board';
-};
-
-// Só o quadro de pedidos (a tela inicial) vem no pacote principal. As outras abas
-// são baixadas à parte: quem abre o sistema não espera por Notas, Finanças etc.
+// Só a tela inicial vem no pacote principal. As outras são baixadas à parte: quem abre
+// o sistema não espera por Notas, Finanças etc.
 const LOADERS = {
-  agentes: () => import('./components/Agentes'),
-  testes: () => import('./components/TestarAtendente'),
+  board: () => import('./components/Board'),
+  atendimento: () => import('./components/Atendimento'),
   mimaki: () => import('./components/Mimaki'),
   clients: () => import('./components/Clients'),
   dashboard: () => import('./components/Faturamento'),
@@ -70,15 +67,13 @@ const LOADERS = {
   notas: () => import('./components/Notas'),
   leads: () => import('./components/Leads'),
   emails: () => import('./components/Emails'),
-  inbox: () => import('./components/Inbox'),
   'site-plates': () => import('./components/SitePlates'),
   extension: () => import('./components/Extension'),
   finance: () => import('./components/Finance'),
-  archived: () => import('./components/Archived'),
   settings: () => import('./components/Settings'),
   ideal: () => import('./ideal/Ideal')
 };
-const PAGES = Object.fromEntries(Object.entries(LOADERS).map(([id, load]) => [id, lazy(load)]));
+const PAGES = { hoje: Hoje, ...Object.fromEntries(Object.entries(LOADERS).map(([id, load]) => [id, lazy(load)])) };
 const Ideal = PAGES.ideal;
 const NotasCelular = lazy(() => import('./components/NotasCelular'));
 
@@ -89,24 +84,48 @@ const atalhoBusca = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl
 // Falha de rede aqui não importa: a aba tenta de novo quando for aberta.
 const preload = (id) => LOADERS[id]?.().catch(() => {});
 
-// Pílula do topo: círculo preto com relógio + hora e data de hoje.
-function Clock() {
-  const [now, setNow] = useState(() => new Date());
+// Hora e data de hoje, no topo.
+function Relogio() {
+  const [agora, setAgora] = useState(() => new Date());
   useEffect(() => {
-    const t = setInterval(() => setNow(new Date()), 20000);
+    const t = setInterval(() => setAgora(new Date()), 20000);
     return () => clearInterval(t);
   }, []);
-  const hora = now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-  const dia = now.toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: 'short' }).replace(/\./g, '');
+  const dia = agora.toLocaleDateString('pt-BR', { weekday: 'short', day: 'numeric', month: 'short' }).replace(/\./g, '');
   return (
-    <div className="pill hidden sm:inline-flex pr-5" title={now.toLocaleDateString('pt-BR', { dateStyle: 'full' })}>
-      <span className="orb -ml-px">
-        <Clock3 size={16} strokeWidth={1.6} />
-      </span>
-      <span className="ml-3 font-mono text-[13px] text-brand-950">{hora}</span>
-      <span className="hidden lg:inline ml-2.5 text-xs font-medium text-slate-400 capitalize whitespace-nowrap">{dia}</span>
-    </div>
+    <p className="hidden lg:flex items-baseline gap-2.5 px-2 text-[13px] text-slate-500 whitespace-nowrap" title={agora.toLocaleDateString('pt-BR', { dateStyle: 'full' })}>
+      {dia}
+      <span className="font-mono text-brand-950">{agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span>
+    </p>
   );
+}
+
+// Quantos itens esperam alguém naquela tela. Em Pedidos, só os atrasados.
+function useAvisos() {
+  const { painel } = usePainel();
+  if (!painel) return {};
+  return {
+    atendimento: { n: painel.fila.length, texto: 'esperando resposta', urgente: painel.fila.some((i) => i.tipo === 'pergunta') },
+    board: { n: painel.pedidos.atrasados, texto: 'atrasados' }
+  };
+}
+
+function Aviso({ id, ponto = false }) {
+  const aviso = useAvisos()[id];
+  if (!aviso?.n) return null;
+  const titulo = `${aviso.n} ${aviso.texto}`;
+  if (ponto) return <span title={titulo} className={`absolute top-1 right-1.5 w-2 h-2 rounded-full ring-2 ring-white ${aviso.urgente ? 'bg-flame-600' : 'bg-slate-400'}`} />;
+  return (
+    <span title={titulo} aria-label={titulo} className={`nav-aviso ${aviso.urgente ? 'urgente' : ''}`}>
+      {aviso.n > 99 ? '99+' : aviso.n}
+    </span>
+  );
+}
+
+function saudacao() {
+  const h = new Date().getHours();
+  const nome = getUser().split(' ')[0];
+  return `${h < 5 ? 'Boa noite' : h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite'}${nome ? `, ${nome}` : ''}`;
 }
 
 // Aparece só se a aba demorar a chegar (rede lenta); em geral ela já está em cache.
@@ -120,12 +139,13 @@ function PageLoading() {
 
 export default function App() {
   const [authed, setAuthed] = useState(() => Boolean(getToken()));
-  const [tab, setTabAtual] = useState(abaDoEndereco);
+  const { aba } = useRota();
+  const tab = TABS.some((t) => t.id === aba) ? aba : 'hoje';
   const setTab = useCallback((id) => {
-    if (abaDoEndereco() !== id) window.location.hash = id;
-    setTabAtual(id);
+    irPara(id);
     setMenu(false);
   }, []);
+  const [, setQuem] = useState(getUser); // a saudação acompanha a troca de usuário
   const [menu, setMenu] = useState(false); // celular: "Mais"
   const [busca, setBusca] = useState(false);
   const [buscaUsada, setBuscaUsada] = useState(false); // só baixa a busca no primeiro uso
@@ -150,9 +170,9 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const f = () => setTabAtual(abaDoEndereco());
-    window.addEventListener('hashchange', f);
-    return () => window.removeEventListener('hashchange', f);
+    const f = () => setQuem(getUser());
+    window.addEventListener('classul-user-changed', f);
+    return () => window.removeEventListener('classul-user-changed', f);
   }, []);
 
   useEffect(() => {
@@ -198,7 +218,7 @@ export default function App() {
 
   useEffect(() => {
     if (!authed) {
-      setTab('board');
+      setTab('hoje');
       setIdealOpen(false);
       setBusca(false);
     }
@@ -212,7 +232,7 @@ export default function App() {
     return (
       <ToastProvider>
         <Suspense fallback={<PageLoading />}>
-          <NotasCelular onAuthError={handleAuthError} onSair={() => setTab('board')} />
+          <NotasCelular onAuthError={handleAuthError} onSair={() => setTab('hoje')} />
         </Suspense>
       </ToastProvider>
     );
@@ -224,9 +244,11 @@ export default function App() {
   };
   const trocarTema = () => toggleTheme();
   const Page = PAGES[tab];
+  const titulo = tab === 'hoje' ? saudacao() : TABS.find((t) => t.id === tab).label;
 
   return (
     <ToastProvider>
+      <PainelProvider onAuthError={handleAuthError}>
       <div className="backdrop" aria-hidden="true" />
       {/* Moldura de vidro: barra lateral em bloco branco + área de conteúdo. */}
       <div className="relative h-dvh p-0 md:p-3">
@@ -246,8 +268,8 @@ export default function App() {
             <nav aria-label="Menu" className="relative mt-4 flex-1 min-h-0 overflow-y-auto flex flex-col px-3 [scrollbar-width:none]">
               <PilulaMenu aba={tab} />
               {GRUPOS.map((g, i) => (
-                <div key={g.nome} role="group" aria-label={g.nome} className={i ? 'mt-2 pt-2 border-t border-black/5 xl:mt-0 xl:pt-0 xl:border-0' : ''}>
-                  <p className="hidden xl:block px-4 pt-3 pb-1 text-[11px] font-medium text-slate-400">{g.nome}</p>
+                <div key={g.nome} role="group" aria-label={g.nome || 'Dia a dia'} className={i ? 'mt-2 pt-2 border-t border-black/5 xl:mt-0 xl:pt-0 xl:border-0' : ''}>
+                  {g.nome && <p className="hidden xl:block px-4 pt-3.5 pb-1 text-[11px] font-medium text-slate-400">{g.nome}</p>}
                   {g.itens.map(({ id, label, icon: Icon }) => (
                     <button
                       key={id}
@@ -257,10 +279,12 @@ export default function App() {
                       title={label}
                       aria-label={label}
                       aria-current={tab === id ? 'page' : undefined}
-                      className={`nav-item w-full shrink-0 justify-center xl:justify-start xl:px-4 ${tab === id ? 'is-active' : ''}`}
+                      className={`nav-item w-full shrink-0 justify-center xl:justify-start xl:pl-4 xl:pr-2 ${tab === id ? 'is-active' : ''}`}
                     >
                       <Icon size={17} strokeWidth={1.6} className="shrink-0" />
                       <span className="hidden xl:inline">{label}</span>
+                      <span className="hidden xl:contents"><Aviso id={id} /></span>
+                      <span className="xl:hidden"><Aviso id={id} ponto /></span>
                     </button>
                   ))}
                 </div>
@@ -270,6 +294,19 @@ export default function App() {
             <div className="mt-3 pt-3 mx-3 border-t border-black/5 flex flex-col items-center xl:items-stretch gap-2 shrink-0">
               <UserPicker onAuthError={handleAuthError} rail />
               <div className="flex flex-col xl:flex-row items-center justify-between gap-1">
+                {SISTEMA.map(({ id, label, icon: Icon }) => (
+                  <button
+                    key={id}
+                    onClick={() => setTab(id)}
+                    onMouseEnter={() => preload(id)}
+                    title={label}
+                    aria-label={label}
+                    aria-current={tab === id ? 'page' : undefined}
+                    className={`w-9 h-9 flex items-center justify-center rounded-full transition-colors ${tab === id ? 'bg-brand-600 text-white' : 'text-slate-500 hover:text-brand-950 hover:bg-black/[0.05]'}`}
+                  >
+                    <Icon size={16} strokeWidth={1.6} />
+                  </button>
+                ))}
                 <button
                   onClick={sair}
                   title="Sair"
@@ -296,38 +333,27 @@ export default function App() {
           </aside>
 
           <div className="flex-1 min-w-0 min-h-0 flex flex-col">
-            {/* Topo: busca geral + pílulas (hora, tema). */}
-            <header className="shrink-0 flex items-center gap-3 px-4 md:px-6 pt-3 md:pt-1 pb-2">
-              <img src="/logo.png" alt="Classul" className="md:hidden h-9 w-12 object-contain" />
-              <button onClick={abrirBusca} className="pill hidden md:inline-flex w-full max-w-sm gap-3 px-5 text-[13px] font-medium text-slate-500 hover:text-brand-950 transition-colors">
+            {/* Topo: o título da tela, a busca geral, a hora e o tema. */}
+            <header className="shrink-0 flex items-center gap-2 md:gap-3 px-4 md:px-6 pt-3 md:pt-1.5 pb-2.5">
+              <h1 className="titulo-tela truncate mr-auto">{titulo}</h1>
+              <Relogio />
+              <button onClick={abrirBusca} className="pill hidden md:inline-flex w-60 xl:w-72 gap-3 px-4 text-[13px] text-slate-500 hover:text-brand-950 transition-colors">
                 <Search size={16} strokeWidth={1.7} className="shrink-0" />
-                <span className="truncate">Buscar pedido, cliente ou tela</span>
+                <span className="truncate">Buscar em tudo</span>
                 <kbd className="ml-auto font-mono text-[11px] text-slate-400 whitespace-nowrap">{atalhoBusca}</kbd>
               </button>
-              <button onClick={abrirBusca} aria-label="Buscar em tudo" className="md:hidden orb orb-ghost ml-auto">
+              <button onClick={abrirBusca} aria-label="Buscar em tudo" className="md:hidden orb orb-ghost">
                 <Search size={17} strokeWidth={1.7} />
               </button>
-              <div className="ml-auto hidden md:flex items-center gap-2">
-                <Clock />
-                <button
-                  onClick={trocarTema}
-                  title={dark ? 'Modo claro' : 'Modo escuro'}
-                  aria-label={dark ? 'Modo claro' : 'Modo escuro'}
-                  className="orb"
-                >
-                  {dark ? <Sun size={16} strokeWidth={1.6} /> : <Moon size={16} strokeWidth={1.6} />}
-                </button>
-              </div>
+              <button onClick={trocarTema} title={dark ? 'Modo claro' : 'Modo escuro'} aria-label={dark ? 'Modo claro' : 'Modo escuro'} className="orb hidden md:inline-flex">
+                {dark ? <Sun size={16} strokeWidth={1.6} /> : <Moon size={16} strokeWidth={1.6} />}
+              </button>
             </header>
 
             <main key={tab} className="flex-1 min-h-0 overflow-y-auto md:rounded-[1.5rem]">
-              {tab === 'board' ? (
-                <Board onAuthError={handleAuthError} />
-              ) : (
-                <Suspense fallback={<PageLoading />}>
-                  <Page onAuthError={handleAuthError} />
-                </Suspense>
-              )}
+              <Suspense fallback={<PageLoading />}>
+                <Page onAuthError={handleAuthError} />
+              </Suspense>
             </main>
           </div>
 
@@ -338,10 +364,11 @@ export default function App() {
                 key={id}
                 onClick={() => setTab(id)}
                 aria-current={tab === id && !menu ? 'page' : undefined}
-                className={`min-h-15 flex flex-col items-center justify-center gap-1 text-[11px] ${tab === id && !menu ? 'font-extrabold text-brand-950' : 'font-medium text-slate-500'}`}
+                className={`relative min-h-15 flex flex-col items-center justify-center gap-1 text-[11px] ${tab === id && !menu ? 'font-extrabold text-brand-950' : 'font-medium text-slate-500'}`}
               >
                 <Icon size={21} strokeWidth={tab === id && !menu ? 2.1 : 1.6} />
                 {id === 'notas' ? 'Notas' : label}
+                <Aviso id={id} ponto />
               </button>
             ))}
             <button
@@ -363,9 +390,9 @@ export default function App() {
                   </button>
                   <UserPicker onAuthError={handleAuthError} />
                 </div>
-                {GRUPOS.map((g) => (
+                {[...GRUPOS, { nome: 'Sistema', itens: SISTEMA }].map((g) => (
                   <div key={g.nome} className="mb-3">
-                    <p className="text-xs font-medium text-slate-400 mb-1.5">{g.nome}</p>
+                    {g.nome && <p className="text-xs font-medium text-slate-500 mb-1.5">{g.nome}</p>}
                     <div className="grid grid-cols-2 gap-1.5">
                       {g.itens.map(({ id, label, icon: Icon }) => (
                         <button
@@ -412,6 +439,7 @@ export default function App() {
           <Ideal onAuthError={handleAuthError} onExit={() => setIdealOpen(false)} />
         </Suspense>
       )}
+      </PainelProvider>
     </ToastProvider>
   );
 }

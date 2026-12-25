@@ -13,6 +13,7 @@ import {
   sendText,
   fetchInstances,
   normalizePhone,
+  phoneKey,
   formatOrderNumber
 } from '../lib/whatsapp.js';
 import {
@@ -46,7 +47,8 @@ import { saveSnapshot, readSnapshot, checkSyncKey, newSyncKey, IdealError, addAc
 import { notifyHermes, logHermes } from '../lib/hermes-events.js';
 import * as testes from '../lib/testes.js';
 import { handleWatchedMessage } from '../lib/watcher.js';
-import { analyzeChat, STAGES } from '../lib/analyst.js';
+import { analyzeChat } from '../lib/analyst.js';
+import { painel, serializeSuggestion } from '../lib/painel.js';
 import { PLATE_TOKEN, PlateError, savePlate, getPlateByToken, getPlateById, listPlates, savePlatePhoto, handlePlateMessage, platePage } from '../lib/plates.js';
 import { CASE_COLORS, PLATE_SIZES, PRODUCT_TYPES } from '../lib/default-content.js';
 import { registerNfeRoutes, requireNfe } from '../lib/nfe/routes.js';
@@ -500,13 +502,6 @@ app.get('/api/orders', h(async (req, res) => {
 // ignorando o 55 e o nono dígito, que o WhatsApp às vezes omite — e, na falta
 // dele, pelo nome da conversa. Um pedido com OUTRO telefone nunca entra só
 // porque o nome bate (homônimos).
-function phoneKey(raw) {
-  let d = String(raw || '').replace(/\D/g, '');
-  if (d.length >= 12 && d.startsWith('55')) d = d.slice(2);
-  if (d.length < 10) return null;
-  return d.slice(0, 2) + d.slice(-8);
-}
-
 app.get('/api/contact-orders', h(async (req, res) => {
   let key = phoneKey(req.query.phone);
   const name = String(req.query.name || '').trim().toLowerCase();
@@ -1764,15 +1759,8 @@ app.delete('/api/inbox-files/:id', h(async (req, res) => {
 
 // ---------- Sugestões do analista ----------
 
-function serializeSuggestion(row) {
-  let data = {};
-  try {
-    data = JSON.parse(row.data || '{}');
-  } catch {
-    data = {};
-  }
-  return { ...row, data, stage_label: STAGES[row.stage] || row.stage || null };
-}
+// O que está esperando uma pessoa (tela Hoje, fila do Atendimento e avisos do menu). Só lê.
+app.get('/api/painel', h(async (req, res) => res.json(await painel())));
 
 app.get('/api/suggestions', h(async (req, res) => {
   const status = req.query.status === 'todas' ? null : req.query.status || 'pendente';

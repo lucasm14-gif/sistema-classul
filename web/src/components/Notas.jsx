@@ -10,7 +10,7 @@ import { explicar, prazoCancelar } from '../nfeAjuda';
 import { useToast } from './Toast';
 import { buscarProdutos, useNavegacao, Realce } from '../productSearch';
 
-const label = 'block text-[10px] font-extrabold text-slate-400 uppercase tracking-widest mb-1.5';
+const label = 'rotulo';
 // Padrão da Classul: o que se digita aparece em MAIÚSCULAS (o servidor grava assim).
 // O placeholder continua normal; o e-mail usa inputEmail.
 const input =
@@ -150,7 +150,7 @@ export function PinScreen({ mode, onDone, toast }) {
           {creating ? <ShieldCheck size={26} /> : <Lock size={26} />}
         </span>
         <h2 className="text-xl font-extrabold tracking-tight text-brand-950">{creating ? 'Criar PIN das notas' : 'Notas bloqueadas'}</h2>
-        <p className="text-xs font-medium text-slate-400 mt-1 mb-6">
+        <p className="text-[13px] text-slate-500 mt-1 mb-6">
           {creating ? 'Este PIN protege o certificado digital e a emissão de notas.' : 'Digite o PIN para emitir e ver as notas.'}
         </p>
         <input type="password" inputMode="numeric" autoFocus value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 12))} placeholder="PIN" className={pinInput} />
@@ -655,7 +655,7 @@ function ClientePicker({ value, onChange, onError }) {
       </div>
       {aberto && (
         <div className="absolute z-20 mt-1 w-full max-h-80 overflow-y-auto rounded-2xl border border-black/10 bg-white shadow-xl">
-          {!busca && lista.length > 0 && <div className="px-4 pt-2.5 pb-1 text-[10px] font-extrabold uppercase tracking-widest text-slate-400">Clientes de A a Z</div>}
+          {!busca && lista.length > 0 && <div className="px-4 pt-2.5 pb-1 text-xs text-slate-500">Clientes de A a Z</div>}
           {lista.map((c, i) => (
             <button
               key={c.id}
@@ -740,7 +740,7 @@ function ProdutoBusca({ produtos, onEscolher, onNovo, inputRef, onEnterVazio }) 
       </div>
       {aberto && (
         <div className="absolute z-20 mt-1 w-full max-h-96 overflow-y-auto rounded-2xl border border-black/10 bg-white shadow-xl">
-          {!texto && <div className="px-4 pt-2.5 pb-1 text-[10px] font-extrabold uppercase tracking-widest text-slate-400">Produtos de A a Z</div>}
+          {!texto && <div className="px-4 pt-2.5 pb-1 text-xs text-slate-500">Produtos de A a Z</div>}
           {sugestoes.map((p, i) => (
             <button
               key={p.id}
@@ -1175,7 +1175,7 @@ function Emitir({ config, inicial, onEmitida, onMudou, onVerNotas, onRecomecar, 
 
       <div className={`${card} p-5 flex flex-wrap items-center justify-between gap-3 sticky bottom-3 z-10`}>
         <div>
-          <div className="text-[10px] font-extrabold uppercase tracking-widest text-slate-400">
+          <div className="text-xs text-slate-500">
             Total da nota · {itens.length} {itens.length === 1 ? 'item' : 'itens'}
           </div>
           <div className="text-2xl font-extrabold text-brand-950">{brl(total)}</div>
@@ -2010,7 +2010,7 @@ export function Produtos({ onError }) {
       <div className={`${card} overflow-x-auto`}>
         <table className="w-full text-sm">
           <thead>
-            <tr className="text-left text-[10px] font-extrabold uppercase tracking-widest text-slate-400 border-b border-black/5">
+            <tr className="text-left text-xs text-slate-500 border-b border-black/5">
               <th className="max-sm:hidden px-4 py-3">Código</th><th className="px-4 py-3">Descrição</th><th className="max-sm:hidden px-4 py-3">NCM</th><th className="max-sm:hidden px-4 py-3">CFOP</th><th className="px-4 py-3 text-right">Preço</th>
             </tr>
           </thead>
@@ -2463,10 +2463,9 @@ export default function Notas({ onAuthError }) {
   const semCert = !config.has_cert;
   const venceEm = config.cert ? Math.ceil((new Date(config.cert.valido_ate) - Date.now()) / 864e5) : null;
   return (
-    <div className="h-full overflow-y-auto p-4 sm:p-6 animate-fade-up">
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+    <div className="px-3 md:px-6 pb-8">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-brand-950">Notas fiscais</h1>
           <p className="text-xs font-semibold text-slate-400">
             NF-e emitida direto na SEFAZ RS · {config.ambiente === 1 ? <span className="text-flame-600">produção</span> : <span className="text-yellow-600">homologação (teste)</span>} · série {config.serie}
           </p>
