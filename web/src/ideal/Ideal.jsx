@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Lock, Smartphone, Copy, Check, RefreshCw, LoaderCircle, LayoutGrid, Brain, Target, Play, Square, Sun, ListChecks, Dumbbell, SlidersHorizontal, CloudUpload, Undo2, AlertTriangle, GraduationCap } from 'lucide-react';
 import { api, setIdealToken, IdealLockError, AuthError } from '../api';
@@ -9,8 +9,10 @@ import { Panel, Delta } from './ui';
 import Today from './pages/Today';
 import Routine from './pages/Routine';
 import { Workout, Goals, Ideas, Targets } from './pages/More';
-import StudyApp from './study/StudyApp';
 import './ideal.css';
+
+// Os Estudos são um app à parte (com vocabulário e baralhos próprios): só carrega ao abrir.
+const StudyApp = lazy(() => import('./study/StudyApp'));
 
 // Ideal na web: o painel do app do Mac, com os dados que o iPhone manda para o
 // sistema. Área secreta (entra pelo morcego do rodapé) com senha própria.
@@ -577,7 +579,8 @@ export default function Ideal({ onAuthError, onExit }) {
   }, [unlocked, load]);
 
   useEffect(() => {
-    const onKey = (e) => e.key === 'Escape' && !/^(INPUT|TEXTAREA)$/.test(e.target?.tagName || '') && onExit();
+    // nos Estudos o Esc fecha a atividade aberta, não o Ideal inteiro
+    const onKey = (e) => e.key === 'Escape' && page !== 'estudos' && !/^(INPUT|TEXTAREA)$/.test(e.target?.tagName || '') && onExit();
     document.addEventListener('keydown', onKey);
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -585,7 +588,7 @@ export default function Ideal({ onAuthError, onExit }) {
       document.removeEventListener('keydown', onKey);
       document.body.style.overflow = prev;
     };
-  }, [onExit]);
+  }, [onExit, page]);
 
   const actions = data?.actions || [];
   const raw = useMemo(() => applyPending(data?.snapshot, data?.actions), [data]);
@@ -628,6 +631,12 @@ export default function Ideal({ onAuthError, onExit }) {
           load();
         }}
       />
+    );
+  } else if (page === 'estudos') {
+    body = (
+      <Suspense fallback={<p className="idl-empty center"><LoaderCircle size={16} className="idl-spin" /> abrindo os estudos…</p>}>
+        <StudyApp onLocked={onLocked} onVoltar={() => go('hoje')} />
+      </Suspense>
     );
   } else {
     body = (
@@ -711,7 +720,6 @@ export default function Ideal({ onAuthError, onExit }) {
           {snap && page === 'objetivos' && <Goals snap={snap} act={act} />}
           {snap && page === 'ideias' && <Ideas snap={snap} act={act} />}
           {snap && page === 'metas' && <Targets raw={raw} act={act} />}
-          {page === 'estudos' && <StudyApp onLocked={onLocked} />}
           {!data && !error && (
             <p className="idl-empty center">
               <LoaderCircle size={16} className="idl-spin" /> carregando…

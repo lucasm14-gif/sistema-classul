@@ -29,6 +29,18 @@ const QUESTOES = {
     { enunciado: 'Quanto é 20% de 50?', alternativas: ['5', '10', '15', '20', '25'], correta: 1, explicacao: '50 × 0,2' }
   ]
 };
+const AULA_ENEM = {
+  titulo: 'Porcentagem',
+  resumo: 'Tudo é multiplicação.',
+  gancho: 'Sobe 20% e desce 20%: volta ao mesmo?',
+  passos: [
+    { tipo: 'prever', pergunta: 'Volta ao mesmo?', opcoes: ['sim', 'não'], correta: 1, revela: 'A base mudou.' },
+    { tipo: 'completar', frase: 'Descontar 30% é multiplicar por ____.', resposta: '0,7', aceitas: [], porque: 'Sobram 70%.' },
+    { tipo: 'ligar', titulo: 'Fatores', pares: [['+5%', '1,05'], ['-5%', '0,95'], ['+50%', '1,5']] },
+    { tipo: 'explicar', pergunta: 'Por que 10% + 10% não é 20%?', chave: ['A base muda', '0,9 × 0,9 = 0,81'] },
+    { tipo: 'checar', pergunta: 'Aumento de 8%?', opcoes: ['0,08', '1,08'], correta: 1, dica: 'some 1', porque: '108%' }
+  ]
+};
 const recebidos = [];
 const hermes = http.createServer((req, res) => {
   let body = '';
@@ -40,11 +52,16 @@ const hermes = http.createServer((req, res) => {
     };
     const { texto } = JSON.parse(body || '{}');
     recebidos.push(texto);
+    if (texto.includes('parceiro de conversação')) {
+      return send({ ok: true, texto: JSON.stringify({ zh: '你好！', pinyin: 'Nǐ hǎo!', pt: 'Olá!', correcao: { certo: false, zh: '我想喝茶。', pinyin: 'Wǒ xiǎng hē chá.', nota: 'Faltou o verbo.' }, sugestoes: [{ zh: '谢谢', pinyin: 'xièxie', pt: 'obrigado' }, { zh: '' }] }) });
+    }
     if (texto.includes('corretor experiente')) {
       return send({ ok: true, texto: JSON.stringify({ competencias: [1, 2, 3, 4, 5].map((n) => ({ n, nota: n === 5 ? 130 : 160, comentario: `C${n} ok` })), fortes: ['tese clara'], melhorar: ['detalhar a proposta'], reescrita: 'Nova introdução.' }) });
     }
     if (texto.includes('"tema_id"')) return send({ ok: true, texto: JSON.stringify({ explicacao: 'Passo a passo.', erro: 'Confundiu média com mediana.', conceito: 'Medidas de tendência central', tema_id: 'mat09' }) });
     if (texto.includes('"questoes"')) return send({ ok: true, texto: JSON.stringify(QUESTOES) });
+    if (texto.includes('"gancho"')) return send({ ok: true, texto: JSON.stringify(AULA_ENEM) });
+    if (texto.includes('"passos"')) return send({ ok: true, texto: JSON.stringify({ passos: AULA_ENEM.passos.slice(1), dicas: ['Confira a base.'], videos: [] }) });
     if (texto.includes('"secoes"')) return send({ ok: true, texto: JSON.stringify(AULA) });
     send({ ok: true, texto: 'Resposta da dúvida.' });
   });
@@ -119,7 +136,7 @@ check('esquecer derruba a estabilidade e conta lapso', lapse.stability < c.stabi
 await WEB('/lesson/mat04/generate', { what: 'aula' });
 x = await WEB('/lesson/mat04/generate', { what: 'questoes' });
 check('questões da IA guardadas', x.b.quiz?.questoes?.length === 2);
-check('aula de ENEM pede exemplo resolvido e um para terminar', recebidos.some((p) => p.includes('exemplo resolvido passo a passo') && p.includes('aluno termina')));
+check('aula de ENEM é pedida em passos interativos', recebidos.some((p) => p.includes('"gancho"') && p.includes('"passos"')));
 x = await WEB('/lesson/mat04/answer', { index: 0, choice: 0, ms: 40000 });
 check('acerto conta', x.b.answered === 1 && x.b.correct === 1 && x.b.quiz.questoes[0].escolha === 0);
 x = await WEB('/lesson/mat04/answer', { index: 1, choice: 3 });
@@ -158,6 +175,84 @@ x = await WEB('/tones', { total: 10, correct: 9, ms: 60000 });
 check('treino de tons registrado', x.status === 200);
 x = await WEB('/lesson/xx99');
 check('tema inexistente = 404', x.status === 404);
+
+// ---- app de estudos: baralho do HSK, cartas prontas, certeza, motivo, metas e conversa
+x = await WEB('/cards', { cards: [{ kind: 'vocab', hanzi: '你好', pinyin: 'nǐ hǎo', pt: 'olá' }, { kind: 'vocab', hanzi: '水', pinyin: 'shuǐ', pt: 'água' }] });
+check('palavra nova entra no baralho, a que já existe não duplica', x.status === 200 && x.b.length === 2 && x.b[0].reps === 1 && x.b[1].reps === 0, JSON.stringify(x.b.map((c) => [c.ref, c.reps])));
+await WEB('/review', { id: x.b[1].id, grade: 3 });
+x = await WEB('/state');
+check('conta as palavras apresentadas hoje', x.b.plan.chines.newToday === 1 && x.b.cards.vocab.total === 3);
+x = await WEB('/cards', { cards: [{ kind: 'vocab', hanzi: 'drop table', pt: 'x' }] });
+check('palavra que não é chinês é recusada', x.status === 400);
+x = await WEB('/cards', { cards: [{ kind: 'conceito', ref: 'enem:2023:1', frente: 'a', verso: 'b' }] });
+check('carta não pode se passar por questão', x.status === 400);
+x = await WEB('/cards', { cards: [{ kind: 'conceito', ref: 'b:mat:01', area: 'Matemática', tema: 'Fórmulas', frente: 'Área do triângulo', verso: 'b × h ÷ 2' }] });
+const carta = x.b[0];
+check('carta de baralho pronto entra para hoje', x.status === 200 && carta.kind === 'conceito' && new Date(carta.due) <= new Date());
+x = await WEB('/review', { id: carta.id, grade: 3, ms: 9000 });
+check('carta de conceito usa a mesma repetição espaçada', x.status === 200 && x.b.reps === 1 && new Date(x.b.due) > new Date(Date.now() + 86400000));
+
+await WEB('/lesson/mat04/generate', { what: 'aula2' });
+x = await WEB('/lesson/mat04/complete', { ms: 300000 });
+check('concluir aula do ENEM', x.status === 200 && x.b.completed_at, JSON.stringify(x.b.error));
+await WEB('/lesson/mat04/complete', { ms: 1000 });
+x = await WEB('/state');
+const daAula = x.b.cards.conceito.total - 1;
+check('a aula do ENEM vira cartas de memória, sem repetir ao concluir de novo', daAula >= 3 && daAula <= 6, String(daAula));
+check('as cartas da aula só vencem amanhã', x.b.plan.enem.cardsDue === 0 && x.b.memoria.previsao[1].conceito >= daAula, JSON.stringify(x.b.memoria.previsao.slice(0, 3)));
+check('previsão de 14 dias', x.b.memoria.previsao.length === 14);
+check('domínio do tema aparece no mapa', x.b.dominio.mat04 >= 1, JSON.stringify(x.b.dominio));
+
+const antes = (await WEB('/errors')).b.length;
+await WEB('/attempt', { ref: 'enem:2022:150', discipline: 'matematica', year: 2022, index: 150, chosen: 'A', correct: 'A', ok: true, certeza: 'certeza', ms: 60000 });
+await WEB('/attempt', { ref: 'enem:2022:151', discipline: 'matematica', year: 2022, index: 151, chosen: 'A', correct: 'A', ok: true, certeza: 'chute', ms: 60000 });
+x = await WEB('/errors');
+check('acertar no chute volta para o caderno; com certeza, não', x.b.length === antes + 1 && x.b.some((e) => e.ref === 'enem:2022:151' && e.data.chute), JSON.stringify(x.b.map((e) => e.ref)));
+x = await WEB('/errors/reason', { ref: 'enem:2023:140', motivo: 'leitura' });
+check('motivo do erro guardado', x.status === 200);
+x = await WEB('/errors/reason', { ref: 'enem:2023:140', motivo: 'azar' });
+check('motivo inventado é recusado', x.status === 400);
+x = await WEB('/errors/reason', { ref: 'enem:1999:1', motivo: 'leitura' });
+check('motivo de questão que não está no caderno = 404', x.status === 404);
+
+await WEB('/tones', { total: 4, correct: 3, ms: 30000, tons: { 2: { n: 3, ok: 1 }, 4: { n: 1, ok: 1 }, 9: { n: 5, ok: 5 } } });
+x = await WEB('/state');
+check('acerto por tom, só dos tons que existem', x.b.memoria.tons[2].n === 3 && x.b.memoria.tons[2].ok === 1 && !x.b.memoria.tons[9], JSON.stringify(x.b.memoria.tons));
+check('acerto por grau de certeza e motivos do mês', x.b.memoria.certeza.certeza.ok === 1 && x.b.memoria.motivos.leitura === 1, JSON.stringify([x.b.memoria.certeza, x.b.memoria.motivos]));
+check('simulado agrupado', x.b.simulados.length === 1 && x.b.simulados[0].ok === 1);
+
+check('metas padrão', x.b.prefs.metaMin === 60 && x.b.prefs.novasPorDia === 6);
+await WEB('/prefs', { metaMin: 40, novasPorDia: 999 });
+x = await WEB('/state');
+check('metas mudam, com limite', x.b.prefs.metaMin === 40 && x.b.prefs.novasPorDia === 30, JSON.stringify(x.b.prefs));
+
+x = await WEB('/talk', { papel: 'garçom', objetivo: 'pedir chá', historico: [{ quem: 'ele', zh: '你好' }], fala: '我想茶' });
+check('conversa volta com fala, correção e só sugestões válidas', x.status === 200 && x.b.zh === '你好！' && x.b.correcao.certo === false && x.b.sugestoes.length === 1, JSON.stringify(x.b));
+check('o Hermes recebe a cena e as palavras que o aluno conhece', recebidos.at(-1).includes('garçom') && recebidos.at(-1).includes('水'));
+x = await WEB('/activity', { kind: 'historia', ref: 'encontro', ms: 120000 });
+check('história lida conta no dia', x.status === 200 && (await WEB('/state')).b.plan.chines.storyToday === true);
+x = await WEB('/activity', { kind: 'revisao' });
+check('atividade não finge ser revisão', x.status === 400);
+
+// A revisão vence no dia, não na hora: quem estudou ontem à noite já revê hoje de manhã.
+const fimDoDia = `${new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' })}T23:59:59-03:00`;
+const poe = (due, ultima) => mem.public.query(`UPDATE ideal_study_card SET state = 2, reps = 2, due = '${new Date(due).toISOString()}', last_review = '${new Date(ultima).toISOString()}' WHERE ref = 'zh:你好'`);
+const venceu = async () => (await WEB('/state')).b.due.some((c) => c.ref === 'zh:你好' && c.vence);
+poe(fimDoDia, Date.now() - 86400000);
+check('revisão marcada para mais tarde hoje já aparece', await venceu());
+poe(fimDoDia, Date.now());
+check('o que foi visto hoje espera os minutos', !(await venceu()));
+poe(new Date(fimDoDia).getTime() + 60000, Date.now() - 86400000);
+check('a de amanhã não aparece hoje', !(await venceu()));
+
+// O iPhone decodifica estes campos com tipo fixo: mudar o tipo de um deles quebra o app.
+x = await PHONE('/state');
+const tipo = (v) => (v === null ? 'null' : typeof v);
+const c0 = x.b.due[0] || (await PHONE('/vocab')).b[0];
+check('contrato do iPhone: cartão', ['id', 'state', 'reps', 'lapses'].every((k) => tipo(c0[k]) === 'number') && ['kind', 'ref', 'due'].every((k) => tipo(c0[k]) === 'string') && ['hanzi', 'pinyin', 'pt', 'area', 'fonte'].every((k) => c0.data[k] == null || tipo(c0.data[k]) === 'string'), JSON.stringify(c0));
+const pe = x.b.plan.enem;
+const pc = x.b.plan.chines;
+check('contrato do iPhone: plano e números', [pc.reviewsDue, pc.reviewsDone, pc.tonesDone, pe.errorsDue, pe.errorsDone, pe.questionsGoal, pe.questionsDone, x.b.stats.streak, x.b.stats.todayMinutes, x.b.stats.lessonsDone, x.b.cards.vocab.total, x.b.cards.vocab.due, x.b.cards.erro.total, x.b.cards.erro.due].every((v) => Number.isInteger(v)) && [pc.lessonDoneToday, pe.lessonDoneToday, pe.weekend, pe.essayToday].every((v) => tipo(v) === 'boolean'), JSON.stringify([pc, pe]));
 
 server.close();
 hermes.close();

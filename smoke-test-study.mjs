@@ -43,6 +43,11 @@ const hermes = http.createServer((req, res) => {
     recebidos.push(pedido);
     if (modo === 'imagem') return send(200, { ok: true, tarefa: 'T1', status: 'processando' });
     if (pedido.texto.includes('"questoes"')) return send(200, { ok: true, texto: '```json\n' + JSON.stringify(QUESTOES) + '\n```' });
+    // a aula do ENEM é pedida em passos interativos (com "gancho")
+    if (pedido.texto.includes('"gancho"')) {
+      const p = (n) => ({ tipo: 'checar', pergunta: `Pergunta ${n}?`, opcoes: ['sim', 'não'], correta: 0, porque: 'porque sim' });
+      return send(200, { ok: true, texto: JSON.stringify({ titulo: 'Porcentagem', resumo: 'x', gancho: 'y', passos: [{ tipo: 'ideia', titulo: 'Fator', texto: 'z' }, p(1), p(2), p(3)], vocab: [{ hanzi: '妈', pt: 'mãe' }] }) });
+    }
     if (pedido.texto.includes('"secoes"')) return send(200, { ok: true, texto: JSON.stringify(AULA) });
     send(200, { ok: true, texto: 'Porque o tom faz parte da palavra.' });
   });

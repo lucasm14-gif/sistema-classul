@@ -414,6 +414,11 @@ studyRouter.post('/attempt', sr((req) => studyHub.recordAttempt(req.body)));
 studyRouter.post('/explain', sr((req) => studyHub.explainQuestion(req.body)));
 studyRouter.post('/essay', sr((req) => studyHub.gradeEssay(req.body)));
 studyRouter.get('/essay/:id', sr((req) => studyHub.getEssay(req.params.id)));
+studyRouter.post('/cards', sr((req) => studyHub.addCards(req.body)));
+studyRouter.post('/errors/reason', sr((req) => studyHub.setErrorReason(req.body)));
+studyRouter.post('/prefs', sr((req) => studyHub.savePrefs(req.body)));
+studyRouter.post('/activity', sr((req) => studyHub.recordActivity(req.body)));
+studyRouter.post('/talk', sr((req) => studyHub.talk(req.body)));
 studyRouter.post('/tones', sr((req) => studyHub.recordTones(req.body)));
 app.use('/api/ideal/phone/study', async (req, res, next) => {
   try {
