@@ -4,9 +4,11 @@ import { study, speak, useKeys, Say, hasChineseVoice, Rich } from './kit';
 import { silabas, conferirPinyin } from './pinyin';
 import { AvisoFalhas, CurvaTom, Escrever, Hanzi, ladoGrade, Palco, Retorno, tocar, useSalvar } from './base';
 import { palavras, dicionario, frasesCom, pecasDe, ehPonto } from './dados/hsk1';
+import { erradasDe } from './dados/figuras';
+import { Figura, FiguraCarta, temFigura } from './Figuras';
 
-// Exercícios de chinês. Cada palavra volta de um jeito diferente (ler, ouvir, digitar o
-// som, montar a frase, escrever à mão) conforme a memória dela amadurece. Quem dá a nota
+// Exercícios de chinês. Cada palavra volta de um jeito diferente (ler, ouvir, achar a
+// figura, digitar o som, montar a frase, escrever à mão) conforme a memória dela amadurece. Quem dá a nota
 // é o acerto, não um botão: errou, volta na mesma sessão e o intervalo encolhe.
 
 const mexer = (a) => {
@@ -41,8 +43,9 @@ export function exercicioDe(card) {
   const f = fraseBoa(w);
   const s = card.stability || 0;
   const voz = hasChineseVoice();
-  const nivel = card.reps < 2 || s < 2 ? ['ler', 'ouvir'] : s < 8 ? ['ouvir', 'digitar', 'montar', 'ler'] : s < 21 ? ['digitar', 'lacuna', 'escrever', 'montar'] : ['escrever', 'montar', 'digitar', 'lacuna'];
+  const nivel = card.reps < 2 || s < 2 ? ['figura', 'ouvir', 'ler'] : s < 8 ? ['ouvir', 'digitar', 'nomear', 'montar', 'ler'] : s < 21 ? ['digitar', 'lacuna', 'escrever', 'montar'] : ['escrever', 'montar', 'digitar', 'lacuna'];
   let tipo = nivel[card.reps % nivel.length];
+  if (['figura', 'nomear'].includes(tipo) && !temFigura(w.hanzi)) tipo = 'ler';
   if (tipo === 'ouvir' && !voz) tipo = 'ler';
   if ((tipo === 'montar' || tipo === 'lacuna') && !(f && f.tokens.filter((t) => !ehPonto(t)).length >= 3)) tipo = 'digitar';
   return { tipo, card, w, f };
@@ -51,7 +54,7 @@ export function exercicioDe(card) {
 /** Errou: a palavra volta por um caminho mais fácil, para sair da sessão lembrada. */
 function maisFacil(ex) {
   if (ex.livre || !ex.w) return ex;
-  const tipo = { montar: 'lacuna', lacuna: 'ler', digitar: 'ler', escrever: hasChineseVoice() ? 'ouvir' : 'ler', ouvir: 'ler' }[ex.tipo] || ex.tipo;
+  const tipo = { montar: 'lacuna', lacuna: 'ler', digitar: 'ler', escrever: hasChineseVoice() ? 'ouvir' : 'ler', ouvir: 'ler', nomear: 'figura' }[ex.tipo] || ex.tipo;
   return { ...ex, tipo };
 }
 
@@ -67,7 +70,8 @@ export function exerciciosNovos(cards) {
   });
   const ult = cards.at(-1);
   if (ult) out.push({ tipo: voz ? 'ouvir' : 'ler', card: ult, w: palavraDe(ult), treino: true });
-  for (const card of mexer(cards)) out.push({ tipo: 'ler', card, w: palavraDe(card), treino: true });
+  // A segunda volta liga a palavra à coisa; sem desenho, liga ao português.
+  for (const card of mexer(cards)) out.push({ tipo: temFigura(palavraDe(card).hanzi) ? 'figura' : 'ler', card, w: palavraDe(card), treino: true });
   for (const card of mexer(cards)) out.push({ tipo: 'digitar', card, w: palavraDe(card) });
   return out;
 }
@@ -114,7 +118,10 @@ export function Apresentar({ ex }) {
   return (
     <div className="est-apresentar">
       <p className="est-pede">Palavra nova</p>
-      <div className="est-escrever">{chars.map((c, i) => <Hanzi key={i} char={c} size={ladoGrade(chars.length, chars.length > 2 ? 150 : 200)} />)}</div>
+      <div className="est-apresentar-topo">
+        <Figura palavra={w.hanzi} className="g" />
+        <div className="est-escrever">{chars.map((c, i) => <Hanzi key={i} char={c} size={ladoGrade(chars.length, chars.length > 2 ? 130 : chars.length > 1 ? 160 : 200)} />)}</div>
+      </div>
       <div className="est-apresentar-som">
         <span className="est-pinyin g">{w.pinyin}</span>
         <CurvaTom tons={silabas(w.pinyin).map((s) => s.tone)} w={70 * silabas(w.pinyin).length + 30} h={64} />
@@ -208,6 +215,56 @@ function OuvirEscolher({ ex, responder }) {
   );
 }
 
+function Figuras({ itens, certa, escolha, onEscolher }) {
+  useKeys(Object.fromEntries(itens.map((_, k) => [String(k + 1), () => escolha == null && onEscolher(k)])), [escolha, itens]);
+  return (
+    <div className="est-opcoes est-op-fig">
+      {itens.map((o, k) => (
+        <button key={o.hanzi} className={escolha == null ? '' : k === certa ? 'certa' : k === escolha ? 'errada' : 'fora'} disabled={escolha != null} onClick={() => onEscolher(k)} aria-label={o.pt}>
+          <kbd>{k + 1}</kbd>
+          <Figura palavra={o.hanzi} />
+          {escolha != null && <span><b className="est-kai">{o.hanzi}</b> {o.pt}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Ouve e lê a palavra, e acha a coisa: liga o caractere ao sentido sem passar pelo português. */
+function AcharFigura({ ex, responder }) {
+  const itens = useMemo(() => mexer([ex.w, ...erradasDe(ex.w, mexer)]), [ex]);
+  const [esc, setEsc] = useState(null);
+  const certa = itens.indexOf(ex.w);
+  useEffect(() => {
+    const t = setTimeout(() => speak(ex.w.hanzi), 350);
+    return () => clearTimeout(t);
+  }, [ex]);
+  return (
+    <>
+      <p className="est-pede">Qual é a figura?</p>
+      <div className="est-linha est-alvo-linha">
+        <span className="est-alvo est-kai">{ex.w.hanzi}</span>
+        <Ouvir texto={ex.w.hanzi} />
+      </div>
+      <Figuras itens={itens} certa={certa} escolha={esc} onEscolher={(k) => (setEsc(k), responder({ ok: k === certa }))} />
+    </>
+  );
+}
+
+/** Vê a coisa e lembra a palavra. */
+function Nomear({ ex, responder }) {
+  const itens = useMemo(() => mexer([ex.w, ...erradasDe(ex.w, mexer)]), [ex]);
+  const [esc, setEsc] = useState(null);
+  const certa = itens.indexOf(ex.w);
+  return (
+    <>
+      <p className="est-pede">Como se diz isto em chinês?</p>
+      <Figura palavra={ex.w.hanzi} className="g" rotulo={ex.w.pt} />
+      <Alternativas hanzi itens={itens.map((o) => o.hanzi)} certa={certa} escolha={esc} onEscolher={(k) => (setEsc(k), responder({ ok: k === certa }))} />
+    </>
+  );
+}
+
 function Digitar({ ex, travado, responder }) {
   const [v, setV] = useState('');
   const campo = useRef(null);
@@ -221,7 +278,10 @@ function Digitar({ ex, travado, responder }) {
   return (
     <>
       <p className="est-pede">Escreva o som em pinyin, com os tons</p>
-      <div className="est-alvo est-kai">{ex.w.hanzi}</div>
+      <div className="est-linha est-alvo-linha">
+        <Figura palavra={ex.w.hanzi} className="m" />
+        <span className="est-alvo est-kai">{ex.w.hanzi}</span>
+      </div>
       <p className="est-sub">{ex.w.pt}</p>
       <form className="est-digitar" onSubmit={(e) => (e.preventDefault(), conferir())}>
         <input ref={campo} value={v} disabled={travado} onChange={(e) => setV(e.target.value)} placeholder="ni3 hao3" aria-label="Pinyin com tons" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
@@ -294,8 +354,9 @@ function EscreverAMao({ ex, travado, responder }) {
   return (
     <>
       <p className="est-pede">Escreva de memória</p>
-      <h2>{ex.w.pt}</h2>
-      <div className="est-linha">
+      <div className="est-linha est-alvo-linha">
+        <Figura palavra={ex.w.hanzi} className="p" />
+        <h2>{ex.w.pt}</h2>
         <span className="est-pinyin g">{ex.w.pinyin}</span>
         <Say text={ex.w.hanzi} />
       </div>
@@ -321,6 +382,7 @@ function Lembrar({ ex, dar }) {
       <div className="est-lembrar-frente">
         <Rich text={String(d.frente || '').replace(/_{3,}/g, '______')} />
       </div>
+      <FiguraCarta carta={ex.card.ref} area={d.area} virada={virada} />
       {virada ? (
         <>
           <div className="est-lembrar-verso">
@@ -344,7 +406,7 @@ function Lembrar({ ex, dar }) {
   );
 }
 
-const TELAS = { ler: Ler, ouvir: OuvirEscolher, digitar: Digitar, montar: Montar, lacuna: Lacuna, escrever: EscreverAMao };
+const TELAS = { ler: Ler, ouvir: OuvirEscolher, figura: AcharFigura, nomear: Nomear, digitar: Digitar, montar: Montar, lacuna: Lacuna, escrever: EscreverAMao };
 
 /* ------------------------------------------------ a fila */
 
@@ -388,7 +450,7 @@ export function Fila({ inicial, cor = 'cinabrio', onFim, onSair, onLocked, direi
   const responder = (r) => {
     if (resp) return;
     tocar(r.ok === false ? 'errado' : 'certo');
-    if (ex.w && r.ok !== undefined && ex.tipo !== 'ouvir') setTimeout(() => speak(ex.f && ['montar', 'lacuna'].includes(ex.tipo) ? ex.f.zh : ex.w.hanzi), 250);
+    if (ex.w && r.ok !== undefined && !['ouvir', 'figura'].includes(ex.tipo)) setTimeout(() => speak(ex.f && ['montar', 'lacuna'].includes(ex.tipo) ? ex.f.zh : ex.w.hanzi), 250);
     setResp(r);
   };
   const nota = resp && (resp.ok === false ? 1 : resp.ok === undefined || resp.dificil ? 2 : 3);
@@ -411,6 +473,7 @@ export function Fila({ inicial, cor = 'cinabrio', onFim, onSair, onLocked, direi
         ok={resp.ok}
         titulo={resp.titulo || (resp.ok === false ? 'Ainda não' : ['Certo', 'Isso', 'Muito bem'][feitos % 3])}
         onSeguir={() => avancar(nota)}
+        figura={!mostraFrase && !['figura', 'nomear', 'digitar', 'escrever'].includes(ex.tipo) && <Figura palavra={ex.w.hanzi} className="p" />}
         extra={resp.ok === true && !ex.treino && !ex.livre && !ex.voltas ? (
           <button className="est-bt liso" onClick={() => avancar(4)}>Foi fácil <kbd>4</kbd></button>
         ) : null}

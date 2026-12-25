@@ -5,6 +5,12 @@ import { Bolhas, Hanzi, NIVEIS } from './base';
 import { palavras, pacotes, pecasDe, frasesCom } from './dados/hsk1';
 import { historias, cenas } from './dados/historias';
 import { Frase } from './Exercicios';
+import { Figura } from './Figuras';
+
+// Figura que resume cada pacote de palavras e cada conversa.
+const CAPAS = ['你好', '朋友', '中国', '五', '家', '书', '米饭', '钱', '点', '在', '写', '飞机'];
+const CENA = { cafe: '咖啡', taxi: '出租车', colega: '同学', loja: '衣服', familia: '家', livre: '说' };
+const HISTORIA = { encontro: '你好', familia: '猫', restaurante: '米饭', roupa: '钱', cinema: '电影', perdido: '医院', telefone: '打电话', chuva: '下雨', professora: '老师', meudia: '上午' };
 
 // Página do chinês: a rota das aulas, as 154 palavras do HSK 1 com a força da memória de
 // cada uma, e as quatro práticas (tons, histórias, conversa e escrita).
@@ -86,6 +92,7 @@ export default function Chines({ s, abrir, onLocked, recarregar }) {
                 return (
                   <li key={pc.i} className={abertoAqui ? 'aberto' : ''}>
                     <button className="est-pacote" aria-expanded={abertoAqui} onClick={() => setAberto(abertoAqui ? null : pc.i)}>
+                      <Figura palavra={CAPAS[pc.i]} className="capa" />
                       <b>{pc.nome}</b>
                       <span className="est-forcas">{pc.palavras.map((w) => <i key={w.hanzi} style={{ '--f': cartas.get(w.hanzi)?.reps ? Math.max(0.25, Math.min(1, cartas.get(w.hanzi).stability / 21)) : 0 }} />)}</span>
                       <span className="est-mini">{pc.palavras.length - faltam.length}/{pc.palavras.length}</span>
@@ -103,7 +110,7 @@ export default function Chines({ s, abrir, onLocked, recarregar }) {
           </section>
           <section>
             <h2>Conversar com o Hermes</h2>
-            <div className="est-cenas">{cenas.map((c) => <button key={c.id} onClick={() => abrir({ tipo: 'conversa', cena: c })}><b>{c.titulo}</b><small>{c.objetivo}</small></button>)}</div>
+            <div className="est-cenas">{cenas.map((c) => <button key={c.id} onClick={() => abrir({ tipo: 'conversa', cena: c })}><Figura palavra={CENA[c.id]} className="capa" /><span><b>{c.titulo}</b><small>{c.objetivo}</small></span></button>)}</div>
           </section>
         </div>
 
@@ -127,7 +134,7 @@ export default function Chines({ s, abrir, onLocked, recarregar }) {
               {historias.map((h) => {
                 const conhece = Math.round((h.linhas.flatMap((l) => l.tokens).filter((t) => cartas.get(t)?.reps).length / Math.max(1, h.linhas.flatMap((l) => l.tokens).filter((t) => /\p{Script=Han}/u.test(t)).length)) * 100);
                 return (
-                  <li key={h.id}><button onClick={() => abrir({ tipo: 'historia', id: h.id })}><span><b>{h.titulo}</b><small>{h.sub}</small></span><span className="est-mini">{conhece ? `${conhece}% você já viu` : ''}</span></button></li>
+                  <li key={h.id}><button onClick={() => abrir({ tipo: 'historia', id: h.id })}><Figura palavra={HISTORIA[h.id]} className="capa" /><span className="cresce"><b>{h.titulo}</b><small>{h.sub}</small></span><span className="est-mini">{conhece ? `${conhece}% você já viu` : ''}</span></button></li>
                 );
               })}
             </ul>
@@ -161,6 +168,7 @@ function Palavra({ w, card }) {
   return (
     <li>
       <button className="est-palavra" aria-expanded={ver} onClick={() => setVer(!ver)}>
+        <span className="fig"><Figura palavra={w.hanzi} /></span>
         <span className="est-kai">{w.hanzi}</span>
         <span className="est-pinyin">{w.pinyin}</span>
         <span className="pt">{w.pt}</span>

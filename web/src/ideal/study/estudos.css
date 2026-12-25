@@ -87,6 +87,7 @@ p .est-icone, li > .est-icone { width: 32px; height: 32px; }
 .est-rico ul, .est-marcas { display: grid; gap: 0.5em; }
 .est-rico li, .est-marcas li { position: relative; padding-left: 20px; }
 .est-rico li::before, .est-marcas li::before { content: ''; position: absolute; left: 2px; top: 0.58em; width: 7px; height: 7px; border-radius: 50%; background: var(--ac-txt); }
+.est-q-img, .est-ix-img img { cursor: zoom-in; }
 .est-q-img { display: block; max-width: 100%; max-height: 460px; border-radius: 4px; background: #fff; }
 
 /* ------------------------------------------------ navegação */
@@ -419,11 +420,15 @@ p .est-icone, li > .est-icone { width: 32px; height: 32px; }
 .est-ix-example { padding: 18px 22px; border-radius: 6px; background: var(--folha); font-size: 18px; }
 .est-ix-example span { display: block; font-weight: 700; font-size: 15px; color: var(--ac-txt); margin-bottom: 3px; }
 .est-ix-example span::first-letter { text-transform: uppercase; }
-.est-ix-img { margin: 0; cursor: zoom-in; border-radius: 6px; overflow: hidden; background: #fff; }
+.est-ix-img { margin: 0; border-radius: 6px; overflow: hidden; background: #fff; }
 .est-ix-img img { display: block; width: 100%; max-height: 42vh; object-fit: contain; }
 .est-ix-img.wait { background: var(--folha); min-height: 150px; display: grid; place-content: center; justify-items: center; gap: 6px; color: var(--tinta2); font-size: 15px; cursor: default; }
-.est-ix-zoom { position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, 0.88); display: grid; place-items: center; padding: 20px; cursor: zoom-out; }
-.est-ix-zoom img { max-width: 100%; max-height: 92vh; background: #fff; }
+.est-ix-zoom { position: fixed; inset: 0; z-index: 70; background: rgba(0, 0, 0, 0.88); display: flex; padding: 20px; overflow: auto; cursor: zoom-out; animation: est-abre 0.18s ease-out both; }
+.est-ix-zoom img { margin: auto; width: min(100%, 1300px); max-height: 92vh; object-fit: contain; }
+@media (max-width: 760px) and (orientation: portrait) {
+  .est-ix-zoom { padding: 0; }
+  .est-ix-zoom img { flex: none; width: 190vw; max-width: none; max-height: none; }
+}
 .est-ix-problem { padding: 18px 22px; background: var(--folha); border-radius: 6px; font-weight: 550; }
 .est-ix-steps { display: grid; gap: 4px; }
 .est-ix-steps > li { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 14px; padding: 11px 0; }
@@ -583,16 +588,18 @@ p .est-icone, li > .est-icone { width: 32px; height: 32px; }
 
 .est-pacotes { display: grid; }
 .est-pacotes > li { border-top: 1px solid var(--linha); }
-.est-pacote { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto 46px; align-items: center; gap: 14px; padding: 12px 4px; text-align: left; }
+.est-pacote { width: 100%; display: grid; grid-template-columns: 48px minmax(0, 1fr) 46px; align-items: center; gap: 5px 14px; padding: 11px 4px; text-align: left; }
 .est-pacote b { font-weight: 600; }
 .est-pacote:hover b { color: var(--ac-txt); }
-.est-pacote .est-mini { justify-content: flex-end; }
+.est-pacote .est-fig { grid-row: 1 / 3; }
+.est-pacote .est-mini { justify-content: flex-end; grid-area: 1 / 3 / 3 / 4; }
+.est-pacote .est-forcas { grid-area: 2 / 2; }
 .est-forcas { display: flex; gap: 3px; }
-.est-forcas i { width: 11px; height: 18px; border-radius: 2px; background: linear-gradient(to top, var(--ac-txt) calc(var(--f) * 100%), var(--folha2) 0); }
+.est-forcas i { width: 14px; height: 12px; border-radius: 2px; background: linear-gradient(to top, var(--ac-txt) calc(var(--f) * 100%), var(--folha2) 0); }
 .est-pacote-dentro { padding: 4px 0 22px; display: grid; gap: 14px; justify-items: start; }
 .est-palavras { width: 100%; }
 .est-palavras li { display: grid; grid-template-columns: minmax(0, 1fr) 34px; align-items: center; }
-.est-palavra { display: grid; grid-template-columns: minmax(74px, auto) minmax(80px, 0.7fr) minmax(0, 1fr) 40px; gap: 12px; align-items: baseline; padding: 6px 4px; text-align: left; }
+.est-palavra { display: grid; grid-template-columns: 40px 78px minmax(80px, 0.7fr) minmax(0, 1fr) 40px; gap: 12px; align-items: center; padding: 6px 4px; text-align: left; }
 .est-palavra:hover { background: var(--folha); }
 .est-palavra .est-kai { font-size: 25px; line-height: 1.2; }
 .est-palavra .pt { color: var(--tinta2); font-size: 15px; }
@@ -604,9 +611,28 @@ p .est-icone, li > .est-icone { width: 32px; height: 32px; }
 .est-pratica b { display: block; font-weight: 650; }
 .est-pratica small { color: var(--tinta2); font-size: 14px; line-height: 1.35; display: block; }
 .est-cenas { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.est-cenas button { text-align: left; padding: 14px 16px; border-radius: 6px; background: var(--folha); display: grid; gap: 3px; align-content: start; }
+.est-cenas button { text-align: left; padding: 12px; border-radius: 6px; background: var(--folha); display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 9px 12px; align-items: center; align-content: start; }
+.est-cenas span { display: contents; }
+.est-cenas b { line-height: 1.2; }
 .est-cenas button:hover { background: var(--folha2); }
-.est-cenas small { color: var(--tinta2); font-size: 13.5px; line-height: 1.35; }
+.est-cenas small { grid-column: 1 / -1; color: var(--tinta2); font-size: 13.5px; line-height: 1.35; }
+
+/* ------------------------------------------------ figuras */
+.est-fig { display: block; flex: none; width: 100%; aspect-ratio: 1; border-radius: 6px; }
+.est-fig.g { width: clamp(150px, 27vh, 230px); margin-inline: auto; }
+.est-fig.m { width: clamp(96px, 15vh, 132px); }
+.est-fig.p { width: 64px; }
+.est-fig.capa { width: 48px; border-radius: 5px; }
+.est-palavra .fig .est-fig { width: 40px; border-radius: 4px; }
+.est-alvo-linha { justify-content: center; gap: 22px; }
+.est-lista .cresce { flex: 1; display: grid; gap: 1px; }
+.est-apresentar-topo { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 18px 26px; }
+.est-op-fig { grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: start; }
+.est-op-fig button { position: relative; flex-direction: column; gap: 8px; padding: 8px; min-height: 0; font-size: 15px; text-align: center; justify-content: flex-start; }
+.est-op-fig button > span { color: var(--tinta); line-height: 1.25; }
+.est-op-fig button .est-kai { font-size: 21px; display: block; }
+.est-op-fig kbd { position: absolute; left: 14px; top: 14px; background: #17181b; color: #fffdf6; opacity: 1; }
+.est-fig-carta { width: min(100%, 460px, 68vh); aspect-ratio: 8 / 5; overflow: visible; animation: est-surge 0.22s both; }
 
 /* ------------------------------------------------ redação */
 .est-redacao { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 44px; align-items: start; }
@@ -759,10 +785,10 @@ p .est-icone, li > .est-icone { width: 32px; height: 32px; }
   .est-bolhas.gigante i { width: auto; height: auto; aspect-ratio: 1; }
   .est-cadernos { display: flex; overflow-x: auto; margin: -18px -16px 0; padding: 6px 16px; }
   .est-cadernos button { flex: none; min-width: 124px; }
-  .est-forcas i { width: 7px; height: 15px; }
+  .est-forcas i { width: 12px; }
   .est-pratica { grid-template-columns: 28px minmax(0, 1fr); }
   .est-pratica .est-seg { grid-column: 2; justify-self: start; }
-  .est-palavra { grid-template-columns: 64px minmax(0, 0.8fr) minmax(0, 1fr); }
+  .est-palavra { grid-template-columns: 38px 62px minmax(0, 0.8fr) minmax(0, 1fr); gap: 9px; }
   .est-palavra .est-mini { display: none; }
   .est-memo { grid-template-columns: minmax(0, 1fr); }
   .est-memo li { grid-template-columns: 66px 74px minmax(0, 1fr) 36px 32px; gap: 8px; }
@@ -788,7 +814,12 @@ p .est-icone, li > .est-icone { width: 32px; height: 32px; }
   .est-certeza > div { display: grid; grid-template-columns: repeat(3, 1fr); }
   .est-certeza .est-bt { white-space: normal; line-height: 1.15; font-size: 14px; padding: 0 8px; }
   .est-ex { gap: 18px; }
-  .est-opcoes:not(.hz) { grid-template-columns: 1fr; }
+  .est-opcoes:not(.hz):not(.est-op-fig) { grid-template-columns: 1fr; }
+  .est-op-fig { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .est-op-fig .est-fig { width: min(100%, 14.5vh); }
+  .est-fig.g { width: clamp(112px, 19vh, 170px); }
+  .est-fig.m { width: 92px; }
+  .est-lembrar { gap: 18px; }
   .est-opcoes button { min-height: 58px; font-size: 17px; }
   .est-peca { font-size: 27px; padding: 12px 14px; }
   .est-falar { grid-template-columns: minmax(0, 1fr); gap: 12px; }

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Check, Eye, ImageIcon, LoaderCircle, RotateCcw } from 'lucide-react';
-import { Rich, LETTERS, useKeys, study } from './kit';
+import { Rich, LETTERS, useKeys, study, ImagemZoom } from './kit';
 
 // Os passos da aula interativa do ENEM. Cada um só libera o próximo quando o aluno
 // interage: chuta, acerta, completa, liga, ordena, mexe no gráfico. Quem os coloca em
@@ -166,20 +166,7 @@ function Feedback({ ok, children }) {
 // ---------- passos ----------
 
 function ConceptImage({ img, onRetry, alt }) {
-  const [zoom, setZoom] = useState(false);
-  if (img?.status === 'pronta')
-    return (
-      <>
-        <figure className="est-ix-img" onClick={() => setZoom(true)} title="Ampliar">
-          <img src={img.src} alt={alt} />
-        </figure>
-        {zoom && (
-          <div className="est-ix-zoom" onClick={() => setZoom(false)}>
-            <img src={img.src} alt={alt} />
-          </div>
-        )}
-      </>
-    );
+  if (img?.status === 'pronta') return <figure className="est-ix-img"><ImagemZoom src={img.src} alt={alt} /></figure>;
   if (img?.status === 'erro')
     return (
       <div className="est-ix-img wait">

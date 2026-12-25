@@ -90,12 +90,13 @@ export function Palco({ cor = 'cinza', progresso, direita, onSair, pe, estado = 
 }
 
 /** Barra de baixo depois de responder: certo/errado, explicação e continuar. */
-export function Retorno({ ok, titulo, children, onSeguir, extra, rotulo = 'Continuar' }) {
+export function Retorno({ ok, titulo, children, onSeguir, extra, figura, rotulo = 'Continuar' }) {
   useKeys({ Enter: () => onSeguir?.(), Space: () => onSeguir?.() }, [onSeguir]);
   return (
     <>
       <div className="est-retorno" role="status">
         <span className={`est-selo ${ok === true ? 'certo' : ok === false ? 'errado' : 'quase'}`}>{ok === false ? <X size={20} /> : <Check size={20} />}</span>
+        {figura}
         <div>
           <b>{titulo}</b>
           {children}

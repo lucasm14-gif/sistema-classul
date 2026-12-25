@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { juntar, partes } from './texto.js';
 import { Volume2 } from 'lucide-react';
 import { api } from '../../api';
@@ -158,6 +159,38 @@ export async function prepararAula(topicId, onParte = () => {}) {
 export const inline = (line, k = 0) =>
   partes(line).map(([T, t], i) => (T ? <T key={`${k}-${i}`}>{t}</T> : <React.Fragment key={`${k}-${i}`}>{t}</React.Fragment>));
 
+/** Imagem que abre em tela cheia ao tocar. No celular em pé, a ampliada rola para os lados. */
+export function ImagemZoom({ src, alt = '', className }) {
+  const [aberta, setAberta] = useState(false);
+  useEffect(() => {
+    if (!aberta) return undefined;
+    // Com a imagem aberta, qualquer tecla só fecha (sem responder a questão por trás).
+    const tecla = (e) => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      setAberta(false);
+    };
+    window.addEventListener('keydown', tecla, true);
+    return () => window.removeEventListener('keydown', tecla, true);
+  }, [aberta]);
+  const abrir = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setAberta(true);
+  };
+  return (
+    <>
+      <img src={src} alt={alt} loading="lazy" className={className} title="Ampliar" role="button" tabIndex={0} onClick={abrir} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && abrir(e)} />
+      {aberta && createPortal(
+        <div className="est-ix-zoom" role="dialog" aria-label="Imagem ampliada. Toque para fechar." onClick={(e) => (e.stopPropagation(), setAberta(false))}>
+          <img src={src} alt={alt} />
+        </div>,
+        document.querySelector('.est') || document.body
+      )}
+    </>
+  );
+}
+
 /** **negrito**, listas com "- " e imagens markdown (questões reais), sem HTML cru. */
 export function Rich({ text, className = '' }) {
   const blocks = [];
@@ -183,7 +216,7 @@ export function Rich({ text, className = '' }) {
         b.type === 'ul' ? (
           <ul key={i}>{b.items.map((it, j) => <li key={j}>{it}</li>)}</ul>
         ) : b.type === 'img' ? (
-          <img key={i} src={b.src} alt="" loading="lazy" className="est-q-img" />
+          <ImagemZoom key={i} src={b.src} alt="Figura da questão" className="est-q-img" />
         ) : (
           <p key={i}>{b.content}</p>
         )

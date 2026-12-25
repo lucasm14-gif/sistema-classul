@@ -4,6 +4,8 @@ const D = new URL('./web/src/ideal/study/', import.meta.url).href;
 const { palavras, frases, frasesCom, dicionario, ehPonto, pecas } = await import(`${D}dados/hsk1.js`);
 const { historias } = await import(`${D}dados/historias.js`);
 const { baralhos } = await import(`${D}dados/baralhos.js`);
+const { desenhos, confunde, erradasDe } = await import(`${D}dados/figuras.js`);
+const { figuras, figuraDa } = await import(`${D}dados/figurasEnem.js`);
 const { contorno, trechoDeVoz, julgarTom, ditos, semelhanca } = await import(`${D}voz.js`);
 const { juntar, partes } = await import(`${D}texto.js`);
 const { silabas, conferirPinyin, numerado } = await import(`${D}pinyin.js`);
@@ -91,3 +93,36 @@ const poema = 'No meio do caminho tinha uma pedra\ntinha uma pedra no meio do ca
 check('verso continua verso', juntar(poema).length === 3);
 check('lista e figura não grudam', juntar('- um item comprido o bastante para parecer uma linha de prosa\n- outro item\n![](https://x.org/a.png)\nlegenda da figura').length === 4);
 check('negrito que fecha na linha de baixo', JSON.stringify(juntar('**Negrinha  \n**\nNegrinha era uma pobre órfã.')) === JSON.stringify(['**Negrinha**', 'Negrinha era uma pobre órfã.']), JSON.stringify(juntar('**Negrinha  \n**\nNegrinha era uma pobre órfã.')));
+
+// ---- figuras
+/** SVG bem formado: toda etiqueta fecha e não sobrou conta quebrada no texto. */
+const inteiro = (svg) => {
+  const pilha = [];
+  for (const [, fecha, nome, , so] of svg.matchAll(/<(\/?)(\w+)((?:\s+[\w-]+="[^"]*")*)\s*(\/?)>/g)) {
+    if (fecha) {
+      if (pilha.pop() !== nome) return false;
+    } else if (!so) pilha.push(nome);
+  }
+  return !pilha.length && !/NaN|undefined|null|\[object/.test(svg) && (svg.match(/</g) || []).length === (svg.match(/>/g) || []).length;
+};
+const comFigura = palavras.filter((p) => desenhos[p.hanzi]);
+check('todo desenho é de uma palavra do vocabulário', comFigura.length === Object.keys(desenhos).length, String(comFigura.length));
+check('os desenhos das palavras estão inteiros', Object.values(desenhos).every(inteiro), Object.keys(desenhos).filter((k) => !inteiro(desenhos[k])).join(' '));
+const misturar = (l) => [...l].sort(() => Math.random() - 0.5);
+const ruins = comFigura.filter((w) => {
+  for (let i = 0; i < 25; i++) {
+    const o = [w, ...erradasDe(w, misturar)];
+    if (o.length !== 4 || o.some((x, k) => o.some((y, j) => j > k && (x.hanzi === y.hanzi || x.pt === y.pt || confunde(x.hanzi, y.hanzi))))) return true;
+  }
+  return false;
+});
+check('as quatro figuras de cada exercício não se confundem', !ruins.length, ruins.map((w) => w.hanzi).join(' '));
+check('toda figura de carta é de uma carta que existe', Object.keys(figuras).every((r) => refs.includes(r)), Object.keys(figuras).filter((r) => !refs.includes(r)).join(' '));
+const semDesenho = baralhos.filter((b) => b.id !== 'red').flatMap((b) => b.cartas).filter((c) => !figuraDa(c.ref)?.verso).map((c) => c.ref);
+check('fórmulas, ciências e datas têm figura no verso', !semDesenho.length, semDesenho.join(' '));
+const cartasFig = baralhos.flatMap((b) => b.cartas).filter((c) => figuraDa(c.ref));
+check('as figuras das cartas estão inteiras', cartasFig.every((c) => inteiro(figuraDa(c.ref).frente) && inteiro(figuraDa(c.ref).verso)));
+// guarda os sinais de conta: mostrar "distância" e "tempo" pode, mostrar "distância ÷ tempo" não
+const letras = (x) => x.replace(/<[^>]+>/g, ' ').toLowerCase().normalize('NFD').replace(/[^a-z0-9÷×=+]+/g, ' ').trim();
+const entregam = cartasFig.filter((c) => letras(c.verso).length > 1 && ` ${letras(figuraDa(c.ref).frente)} `.includes(` ${letras(c.verso)} `)).map((c) => c.ref);
+check('a frente da carta não entrega a resposta', !entregam.length, entregam.join(' '));
