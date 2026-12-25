@@ -7,6 +7,8 @@ import {
 } from 'lucide-react';
 import { nfeApi, NfeLockError, envioIncerto, getNfeToken, setNfeToken } from '../api';
 import { explicar, prazoCancelar } from '../nfeAjuda';
+import { Segmento } from '../ui';
+import { Rolagem } from './interativos';
 import { useToast } from './Toast';
 import { buscarProdutos, useNavegacao, Realce } from '../productSearch';
 
@@ -20,7 +22,7 @@ const btn = 'inline-flex items-center justify-center gap-2 rounded-xl font-bold 
 const btnPrimary = `${btn} bg-brand-600 hover:bg-brand-700 text-white`;
 const btnGhost = `${btn} bg-white border-2 border-slate-200 text-slate-600 hover:border-brand-500 hover:text-brand-700`;
 const btnDanger = `${btn} bg-flame-600 hover:bg-flame-700 text-white`;
-const card = 'bg-white rounded-3xl border border-black/5 shadow-sm';
+const card = 'cartao';
 const inputAuto = input.replace('w-full ', 'w-auto ');
 
 export const brl = (n) => (Number(n) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -1178,7 +1180,7 @@ function Emitir({ config, inicial, onEmitida, onMudou, onVerNotas, onRecomecar, 
           <div className="text-xs text-slate-500">
             Total da nota · {itens.length} {itens.length === 1 ? 'item' : 'itens'}
           </div>
-          <div className="text-2xl font-extrabold text-brand-950">{brl(total)}</div>
+          <div className="text-2xl font-extrabold text-brand-950"><Rolagem texto={brl(total)} rapido /></div>
         </div>
         <button ref={emitirRef} className={`${btnPrimary} px-6 py-3 focus:ring-4 focus:ring-brand-500/40 outline-none`} onClick={conferir} disabled={busy || semResposta || !cliente || !itens.length}>
           {busy ? <LoaderCircle size={16} className="animate-spin" /> : <Send size={16} />}
@@ -1577,7 +1579,9 @@ function Lista({ config, cliente, onLimparCliente, onAbrir, onNova, onCopiar, on
   };
 
   const atual = mesDeHoje();
-  const mesVisto = mes || atual;
+  // Passar o mouse (ou o Tab) num mês mostra os números dele; clicar filtra a lista.
+  const [mesLido, setMesLido] = useState('');
+  const mesVisto = mesLido || mes || atual;
   const doMes = (ym) => resumo?.meses?.find((m) => m.mes === ym) || { qtd: 0, total: 0 };
   const visto = doMes(mesVisto);
   const anterior = doMes(somaMes(mesVisto, -1));
@@ -1663,14 +1667,14 @@ function Lista({ config, cliente, onLimparCliente, onAbrir, onNova, onCopiar, on
       <section className={`${card} p-5 grid gap-6 lg:grid-cols-[minmax(230px,1fr)_2fr] items-end`}>
         <div>
           <div className="text-sm font-semibold text-slate-500">Faturado em notas · {mesLongo(mesVisto)}</div>
-          <div className="mt-1 text-3xl font-extrabold tracking-tight text-brand-950 tabular-nums">{resumo ? brl(visto.total) : '…'}</div>
+          <div className="mt-1 text-3xl font-extrabold tracking-tight text-brand-950 tabular-nums">{resumo ? <Rolagem texto={brl(visto.total)} rapido={Boolean(mesLido)} /> : '…'}</div>
           <div className="mt-1.5 text-sm text-slate-500">
             {visto.qtd} {visto.qtd === 1 ? 'nota' : 'notas'}
             {visto.qtd > 0 && ` · ${brl(visto.total / visto.qtd)} em média`}
           </div>
           <div className="text-sm text-slate-500">{mesCurto(somaMes(mesVisto, -1))} fechou em {brl(anterior.total)}</div>
         </div>
-        <div className="flex items-end gap-1" role="group" aria-label="Escolher o mês">
+        <div className="flex items-end gap-1" role="group" aria-label="Escolher o mês" onPointerLeave={() => setMesLido('')}>
           {barras.map((m) => {
             const d = doMes(m);
             const ligado = m === mesVisto;
@@ -1678,15 +1682,18 @@ function Lista({ config, cliente, onLimparCliente, onAbrir, onNova, onCopiar, on
               <button
                 key={m}
                 onClick={() => setMes(mes === m ? '' : m)}
+                onPointerEnter={(e) => e.pointerType === 'mouse' && setMesLido(m)}
+                onFocus={(e) => e.target.matches(':focus-visible') && setMesLido(m)}
+                onBlur={() => setMesLido('')}
                 aria-pressed={mes === m}
                 aria-label={`${mesLongo(m)}: ${brl(d.total)} em ${d.qtd} notas`}
                 title={`${mesLongo(m)}\n${brl(d.total)} · ${d.qtd} notas`}
                 className="group flex-1 min-w-0 flex flex-col items-center rounded-lg hover:bg-black/5"
               >
                 <span className="w-full h-20 flex items-end justify-center border-b border-black/10">
-                  <span className="w-[55%] max-w-7 rounded-t-[4px]" style={{ height: `${d.total ? Math.max(3, (d.total / maior) * 100) : 0}%`, background: ligado ? 'var(--viz-barra-forte)' : 'var(--viz-comparacao)' }} />
+                  <span className="w-[55%] max-w-7 rounded-t-[4px] transition-[height,background-color] duration-500 ease-out" style={{ height: `${d.total ? Math.max(3, (d.total / maior) * 100) : 0}%`, background: ligado ? 'var(--viz-barra-forte)' : 'var(--viz-comparacao)' }} />
                 </span>
-                <span className={`py-1.5 text-[11px] sm:text-xs ${ligado ? 'font-extrabold text-brand-950' : 'text-slate-500'}`}>{mesCurto(m)}</span>
+                <span className={`px-1.5 py-1.5 text-[11px] sm:text-xs ${mes === m ? 'underline underline-offset-4' : ''} ${ligado ? 'font-extrabold text-brand-950' : 'text-slate-500'}`}>{mesCurto(m)}</span>
               </button>
             );
           })}
@@ -2471,19 +2478,11 @@ export default function Notas({ onAuthError }) {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 max-w-full">
-        <div className="flex gap-1 rounded-2xl bg-white border border-black/5 p-1 shadow-sm overflow-x-auto">
-          {SUBTABS.filter((t) => t.id !== 'emitir').map(({ id, label: l, Icon }) => (
-            <button
-              key={id}
-              onClick={() => (id === 'emitir' && sub === 'emitir' ? null : irPara(id))}
-              aria-current={sub === id ? 'page' : undefined}
-              className={`flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-bold whitespace-nowrap ${sub === id ? 'bg-brand-500/15 text-brand-700' : 'text-slate-500 hover:text-brand-900'}`}
-            >
-              <Icon size={15} /> {l}
-            </button>
-          ))}
-        </div>
-        <button className={`${btnPrimary} rounded-2xl py-3 ${sub === 'emitir' ? 'ring-4 ring-brand-500/30' : ''}`} title="Atalho: N" onClick={() => sub !== 'emitir' && irPara('emitir')}>
+        <Segmento
+          rotulo="Partes das notas" valor={sub} onTrocar={irPara}
+          opcoes={SUBTABS.filter((t) => t.id !== 'emitir').map(({ id, label: l, Icon }) => ({ id, label: <><Icon size={15} /> {l}</> }))}
+        />
+        <button className={`btn btn-tinta ${sub === 'emitir' ? 'ring-4 ring-brand-500/30' : ''}`} title="Atalho: N" onClick={() => sub !== 'emitir' && irPara('emitir')}>
           <Plus size={16} /> Nova nota
         </button>
         </div>

@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { nfeApi, faturamentoApi, envioIncerto } from '../api';
 import { buscarProdutos } from '../productSearch';
+import { Rolagem } from './interativos';
 import {
   Badge, ClienteForm, Clientes, Configurar, Explicacao, NotaModal, PinScreen, ProdutoForm, Produtos,
   abrirBlob, brl, digits, fmtData, fmtDoc, guardarRascunho, lerRascunho, num, useAcessoNotas
@@ -807,7 +808,7 @@ function Inicio({ onAbrir, onNova, temRascunho, versao, onError }) {
 
       <div className={`${cartao} px-5 py-4 flex items-baseline justify-between gap-3`}>
         <span className="text-[15px] text-slate-500">{maiuscula(nomeMes(ym))} · {mes?.qtd ?? 0} nota{mes?.qtd === 1 ? '' : 's'}</span>
-        <span className="text-xl font-extrabold text-brand-950">{brl(mes?.total || 0)}</span>
+        <span className="text-xl font-extrabold text-brand-950"><Rolagem texto={brl(mes?.total || 0)} /></span>
       </div>
 
       {atencao > 0 && (
@@ -939,7 +940,7 @@ function FaturamentoCelular({ onError, toast }) {
           <p className="text-[15px] text-slate-500">Você faturou</p>
           {r ? (
             <>
-              <p className="text-4xl font-extrabold tracking-tight text-brand-950 mt-1">{brl(r.total)}</p>
+              <p className="text-4xl font-extrabold tracking-tight text-brand-950 mt-1"><Rolagem texto={brl(r.total)} /></p>
               {pct != null && (
                 <p className={`mt-2 text-sm font-bold flex items-center justify-center gap-1.5 ${pct >= 0 ? 'text-brand-950' : 'text-flame-600'}`}>
                   <Seta size={16} /> {Math.abs(pct)}% {pct >= 0 ? 'a mais' : 'a menos'} que {nomeMes(somaMes(ym, -1))}{r.ate_hoje ? ' até este dia' : ''}

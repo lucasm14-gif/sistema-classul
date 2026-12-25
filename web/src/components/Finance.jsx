@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { PluggyConnect } from 'react-pluggy-connect';
 import {
@@ -9,13 +9,11 @@ import {
   CreditCard,
   TrendingDown,
   TrendingUp,
-  PiggyBank,
   Plus,
   RefreshCw,
   LockKeyhole,
   Trash2,
   Pencil,
-  KeyRound,
   ArrowDownRight,
   ArrowUpRight,
   CalendarClock,
@@ -23,6 +21,9 @@ import {
 } from 'lucide-react';
 import { api, FinanceLockError, getFinanceToken, setFinanceToken } from '../api';
 import { confirmar, perguntar } from '../confirmar';
+import { Segmento } from '../ui';
+import { BarraPartes, Barras, Linhas, Secao } from './graficos';
+import { Mostrador, Rolagem, seguirLuz, useReordenar } from './interativos';
 import { useToast } from './Toast';
 
 const fmtBRL = (n) =>
@@ -246,109 +247,253 @@ function ShareBar({ pct, tone = 'brand', className = '' }) {
   const c = tone === 'flame' ? 'bg-flame-500' : tone === 'sun' ? 'bg-sun-400' : 'bg-brand-500';
   return (
     <span className={`block h-1.5 rounded-full bg-black/[0.06] overflow-hidden ${className}`}>
-      <span className={`block h-full ${c} rounded-full`} style={{ width: `${Math.min(100, Math.max(2, pct * 100))}%` }} />
+      <span className={`cresce block h-full ${c} rounded-full`} style={{ transform: `scaleX(${Math.min(1, Math.max(0.02, pct))})` }} />
     </span>
   );
 }
 
-// Variação do gasto contra o mês anterior. Subir gasto é ruim (vermelho).
-function TrendChip({ value }) {
-  if (value == null) return null;
-  const up = value > 0;
-  const pct = Math.abs(value) * 100;
+function StatTile({ icon: Icon, label, value, sub }) {
   return (
-    <span
-      className={`inline-flex items-center gap-0.5 text-[10px] font-extrabold px-1.5 py-0.5 rounded-full ${
-        up ? 'bg-flame-50 text-flame-700' : 'bg-brand-100 text-brand-700'
-      }`}
-      title="Comparado ao mês anterior"
-    >
-      {up ? <ArrowUpRight size={10} /> : <ArrowDownRight size={10} />}
-      {pct < 1000 ? pct.toFixed(0) : '999+'}%
-    </span>
+    <Secao className="cartao luz p-5 flex flex-col">
+      <p className="flex items-center gap-2 text-xs font-bold text-slate-500 truncate"><Icon size={15} strokeWidth={1.8} className="shrink-0 text-slate-400" /> {label}</p>
+      <p className="mt-2 text-[1.45rem] font-extrabold tracking-tight text-brand-950 leading-none whitespace-nowrap"><Rolagem texto={value} /></p>
+      {sub && <p className="mt-auto pt-3 text-xs text-slate-500">{sub}</p>}
+    </Secao>
   );
 }
 
-function StatTile({ icon: Icon, label, value, sub, tone = 'brand', extra, bar }) {
-  const tones = {
-    brand: 'bg-brand-100 text-brand-700',
-    slate: 'bg-black/[0.04] text-slate-500',
-    flame: 'bg-flame-50 text-flame-700',
-    sun: 'bg-sun-100 text-brand-800'
-  };
-  return (
-    <div className="bg-white rounded-3xl border border-black/5 shadow-sm p-5">
-      <div className="flex items-center gap-2 mb-3">
-        <span className={`w-8 h-8 rounded-xl flex items-center justify-center ${tones[tone]}`}>
-          <Icon size={15} />
-        </span>
-        <p className="text-[13px] text-slate-500 truncate">{label}</p>
-        {extra && <span className="ml-auto shrink-0">{extra}</span>}
-      </div>
-      <p className="text-2xl font-extrabold tracking-tight text-brand-950 leading-none">{value}</p>
-      {bar}
-      {sub && <p className="text-xs font-semibold text-slate-400 mt-1.5">{sub}</p>}
-    </div>
-  );
-}
+const DIAS_PEDIDOS = 90; // dias pedidos ao servidor: cobre o mês passado inteiro
+const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+const nomeMes = (ym) => MESES[Number(ym.slice(5, 7)) - 1];
+const brl0 = (n) => (Number(n) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
+const eixo = (n) => (Math.abs(n) >= 1e3 ? `R$ ${(n / 1e3).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} mil` : `R$ ${Math.round(n)}`);
+// Vencimento e lançamento são DIAS (meia-noite UTC): passar pelo fuso mostrava o dia anterior.
+const diaBR = (iso) => dayShort(String(iso || '').slice(0, 10));
+const faltamDias = (iso) => {
+  const hoje = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
+  return Math.round((Date.parse(String(iso).slice(0, 10)) - Date.parse(hoje)) / 864e5);
+};
+const quandoVence = (iso) => {
+  const n = faltamDias(iso);
+  if (n === 0) return 'vence hoje';
+  if (n === 1) return 'vence amanhã';
+  return n > 1 ? `vence em ${n} dias` : `venceu há ${-n} dia${n === -1 ? '' : 's'}`;
+};
 
-function ExpenseChart({ series }) {
-  const [hover, setHover] = useState(null);
-  const max = Math.max(...series.map((s) => s.expense), 1);
-  const totalExp = series.reduce((sum, s) => sum + s.expense, 0);
-  const totalInc = series.reduce((sum, s) => sum + s.income, 0);
-  const active = hover ? series.find((s) => s.day === hover) : null;
+// Quanto já saiu no mês, dia a dia, contra o mês passado até o mesmo dia.
+function GastoDoMes({ view, data, chave }) {
+  const [lido, setLido] = useState(null);
+  const { valores, passado, dias } = useMemo(() => {
+    const porDia = new Map((view.series || []).map((s) => [s.day, s.expense]));
+    const hoje = view.series?.at(-1)?.day || '';
+    const tamanho = (ym) => new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 0)).getUTCDate();
+    const n = Math.max(tamanho(data.month), tamanho(data.prev_month));
+    const acumular = (ym) => {
+      let soma = 0;
+      return Array.from({ length: n }, (_, i) => {
+        const dia = `${ym}-${String(i + 1).padStart(2, '0')}`;
+        if (dia > hoje || i + 1 > tamanho(ym)) return null;
+        soma += porDia.get(dia) || 0;
+        return Math.round(soma * 100) / 100;
+      });
+    };
+    return { valores: acumular(data.month), passado: acumular(data.prev_month), dias: Array.from({ length: n }, (_, i) => i + 1) };
+  }, [view.series, data.month, data.prev_month]);
+  useEffect(() => setLido(null), [chave]);
 
+  const ultimo = Math.max(0, valores.findLastIndex((v) => v != null));
+  const i = lido ?? ultimo;
+  const base = passado[i] ?? passado.findLast((v) => v != null) ?? 0;
+  const valor = lido == null ? view.month_expense : valores[i] || 0;
+  const pct = base > 0 ? ((valor - base) / base) * 100 : null;
+  const Seta = pct > 0 ? TrendingUp : TrendingDown;
+  const mes = nomeMes(data.month);
+  const passadoNome = nomeMes(data.prev_month);
   return (
-    <div className="bg-white rounded-3xl border border-black/5 shadow-sm p-6">
-      <div className="flex items-start justify-between gap-4 mb-5 flex-wrap">
-        <div>
-          <h3 className="font-extrabold tracking-tight text-brand-950">Gastos por dia</h3>
-          <p className="text-[13px] text-slate-500">Últimos {series.length} dias · contas + cartões</p>
-        </div>
-        <div className="text-right">
-          {active ? (
-            <>
-              <p className="text-sm font-extrabold text-brand-950 leading-none">{fmtBRL(active.expense)}</p>
-              <p className="text-[11px] font-bold text-slate-400 mt-1">{dayShort(active.day)}</p>
-            </>
+    <Secao className="ink border rounded-3xl flex flex-col min-w-0">
+      <div className="p-6 pb-3">
+        <p className="text-xs font-bold text-slate-500">{lido == null ? `Saiu em ${mes}` : `Saiu até ${dias[i]} de ${mes}`}</p>
+        <p className="mt-2 text-[clamp(2rem,1.4rem+1.9vw,2.9rem)] tracking-[-0.04em] leading-none text-brand-950 whitespace-nowrap">
+          <Rolagem texto={brl0(valor)} rapido={lido != null} />
+        </p>
+        <p className="mt-3 flex flex-wrap items-center gap-1.5 text-[13px]">
+          {pct == null ? (
+            <span className="text-slate-500">sem gastos em {passadoNome} até este dia para comparar</span>
           ) : (
             <>
-              <p className="text-sm font-extrabold text-flame-700 leading-none">−{fmtBRL(totalExp)}</p>
-              <p className="text-[11px] font-bold text-brand-600 mt-1">+{fmtBRL(totalInc)} entradas</p>
+              <Seta size={14} className={pct > 0 ? 'text-flame-600' : 'text-verde-600'} />
+              <b className={pct > 0 ? 'text-flame-600' : 'text-verde-600'}>{Math.abs(pct) < 1000 ? Math.abs(pct).toFixed(0) : '999+'}% {pct > 0 ? 'a mais' : 'a menos'}</b>
+              <span className="text-slate-500">que em {passadoNome} até o mesmo dia ({brl0(base)})</span>
             </>
           )}
+        </p>
+      </div>
+      <div className="mt-auto px-2 sm:px-3 pb-3 min-w-0">
+        <div className="flex flex-wrap gap-x-4 px-4 pb-1 text-[11px] font-bold text-slate-500">
+          <span className="flex items-center gap-1.5"><i className="w-2.5 h-2.5 rounded-[3px]" style={{ background: 'var(--viz-barra)' }} />{mes}</span>
+          <span className="flex items-center gap-1.5"><i className="w-2.5 h-2.5 rounded-[3px]" style={{ background: 'var(--viz-comparacao)' }} />{passadoNome}</span>
         </div>
+        <Linhas
+          titulo={`Gasto acumulado em ${mes}, comparado com ${passadoNome}`}
+          altura={190}
+          desenho={chave}
+          series={[
+            { chave: 'b', cor: 'var(--viz-comparacao)', valores: passado },
+            { chave: 'a', cor: 'var(--viz-barra)', valores, grosso: true, area: true }
+          ]}
+          rotulos={dias}
+          fmtEixo={eixo}
+          fmtValor={brl0}
+          onLer={(k) => setLido(k == null ? null : Math.min(k, ultimo))}
+        />
       </div>
-      <div className="flex items-end gap-[3px] h-40" onMouseLeave={() => setHover(null)}>
-        {series.map((s) => {
-          const h = s.expense > 0 ? Math.max(6, (s.expense / max) * 100) : 3;
-          return (
-            <div
-              key={s.day}
-              onMouseEnter={() => setHover(s.day)}
-              title={`${dayShort(s.day)}: ${fmtBRL(s.expense)}`}
-              className="flex-1 flex flex-col justify-end h-full group cursor-default"
-            >
-              <div
-                style={{ height: `${h}%` }}
-                className={`w-full rounded-t transition-all ${
-                  s.expense === 0
-                    ? 'bg-black/[0.06]'
-                    : hover === s.day
-                      ? 'bg-flame-600'
-                      : 'bg-flame-500/80 group-hover:bg-flame-600'
-                }`}
-              />
+    </Secao>
+  );
+}
+
+function Patrimonio({ view, scope }) {
+  const linhas = [
+    ['Em conta', view.bank_total, 'var(--viz-barra)'],
+    ['Investido', view.invest_total, 'var(--viz-1)'],
+    ['Fatura dos cartões', -view.credit_owed, 'var(--color-flame-500)']
+  ];
+  return (
+    <Secao className="cartao p-6 flex flex-col min-w-0">
+      <p className="text-xs font-bold text-slate-500">Patrimônio líquido{scope ? ` · ${scope.name}` : ''}</p>
+      <p className="mt-2 text-[clamp(1.9rem,1.3rem+1.9vw,2.8rem)] tracking-[-0.04em] leading-none text-brand-950 whitespace-nowrap">
+        <Rolagem texto={fmtBRL(view.net_worth)} />
+      </p>
+      {(view.bank_total > 0 || view.invest_total > 0) && (
+        <div className="mt-6 mb-5">
+          <BarraPartes
+            titulo="Em conta e investido"
+            partes={[
+              { chave: 'Em conta', valor: Math.max(0, view.bank_total), detalhe: fmtBRL(view.bank_total), cor: 'var(--viz-barra)', texto: 'var(--viz-superficie)' },
+              { chave: 'Investido', valor: Math.max(0, view.invest_total), detalhe: fmtBRL(view.invest_total), cor: 'var(--viz-1)', texto: '#fff' }
+            ]}
+          />
+        </div>
+      )}
+      <dl className="mt-auto pt-3 divide-y divide-black/5 text-sm">
+        {linhas.map(([nome, valor, cor]) => (
+          <div key={nome} className="flex items-center gap-2.5 py-2.5">
+            <i className="w-2.5 h-2.5 rounded-[3px]" style={{ background: cor }} />
+            <dt className="mr-auto text-slate-500">{nome}</dt>
+            <dd className="font-bold text-brand-950 tabular-nums">{valor < 0 ? '−' : ''}{fmtBRL(Math.abs(valor))}</dd>
+          </div>
+        ))}
+      </dl>
+    </Secao>
+  );
+}
+
+function PorDia({ series }) {
+  const [dias, setDias] = useState(30);
+  const [ver, setVer] = useState('expense');
+  const pontos = series.slice(-dias);
+  const total = pontos.reduce((s, p) => s + p[ver], 0);
+  const media = total / Math.max(1, pontos.length);
+  const nome = ver === 'expense' ? 'Saídas' : 'Entradas';
+  return (
+    <Secao className="cartao min-w-0">
+      <div className="px-5 sm:px-6 pt-5 pb-2 flex flex-wrap items-center gap-3">
+        <div className="mr-auto">
+          <h3 className="text-[15px] font-bold text-brand-950">{nome} por dia</h3>
+          <p className="mt-0.5 text-xs text-slate-500">Contas e cartões · <b className="text-brand-950 tabular-nums">{fmtBRL(total)}</b> em {dias} dias, média de {fmtBRL(media)} por dia</p>
+        </div>
+        <Segmento rotulo="O que mostrar" valor={ver} onTrocar={setVer} opcoes={[{ id: 'expense', label: 'Saídas' }, { id: 'income', label: 'Entradas' }]} />
+        <Segmento rotulo="Quantos dias" valor={dias} onTrocar={setDias} opcoes={[30, 60, 90].map((n) => ({ id: n, label: `${n} dias` }))} />
+      </div>
+      <div className="px-2 sm:px-4 pb-4">
+        <Barras
+          titulo={`${nome} por dia`}
+          altura={220}
+          fmtEixo={eixo}
+          agora={pontos.at(-1)?.day}
+          referencia={{ valor: media }}
+          dados={pontos.map((p) => ({ chave: p.day, rotulo: dayShort(p.day), segs: [{ chave: 'v', valor: p[ver], cor: 'var(--viz-barra)' }], p }))}
+          dica={({ p }) => (
+            <>
+              <p className="font-extrabold text-brand-950 mb-1">{dayShort(p.day)}</p>
+              <p className="text-slate-500">Saiu <b className="text-brand-950">{fmtBRL(p.expense)}</b></p>
+              <p className="text-slate-500">Entrou <b className="text-brand-950">{fmtBRL(p.income)}</b></p>
+            </>
+          )}
+        />
+      </div>
+    </Secao>
+  );
+}
+
+function Categorias({ view, mes }) {
+  const ref = useRef(null);
+  useReordenar(ref, view.categories);
+  const max = Math.max(1, ...(view.categories || []).map((c) => c.total));
+  return (
+    <Secao className="cartao overflow-hidden">
+      <div className="px-5 sm:px-6 pt-5 pb-3 flex items-baseline justify-between gap-3">
+        <h3 className="text-[15px] font-bold text-brand-950">Para onde foi em {mes}</h3>
+        <span className="text-xs text-slate-500 tabular-nums">{fmtBRL(view.month_expense)}</span>
+      </div>
+      {!view.categories?.length ? (
+        <p className="px-6 py-8 text-sm text-slate-500 text-center">Sem gastos no mês ainda.</p>
+      ) : (
+        <div ref={ref} className="relative divide-y divide-black/5 border-t border-black/5">
+          {view.categories.map((c, i) => (
+            <div key={c.name} data-linha={c.name} className="px-5 sm:px-6 py-2.5 text-sm">
+              <span className="flex items-baseline gap-3">
+                <span className="flex-1 min-w-0 truncate font-bold text-brand-950 capitalize">{c.name}</span>
+                <span className="font-bold text-brand-950 text-[13px] tabular-nums">{fmtBRL(c.total)}</span>
+                <span className="w-8 text-right text-[11px] text-slate-500 tabular-nums">{(c.share * 100).toFixed(0)}%</span>
+              </span>
+              <span className="block mt-1.5 h-1.5 rounded-full bg-black/[0.05] overflow-hidden">
+                <span className="cresce block h-full rounded-full" style={{ transform: `scaleX(${c.total / max})`, background: 'var(--viz-barra)', animationDelay: `${i * 35}ms` }} />
+              </span>
             </div>
-          );
-        })}
+          ))}
+        </div>
+      )}
+    </Secao>
+  );
+}
+
+function Lancamentos({ lista, scope }) {
+  const [ver, setVer] = useState('todos');
+  const [busca, setBusca] = useState('');
+  const limpo = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const visiveis = (lista || []).filter(
+    (t) => (ver === 'todos' || t.direction === ver) && limpo(`${t.description} ${t.connector} ${t.account} ${t.category}`).includes(limpo(busca.trim()))
+  );
+  return (
+    <section className="cartao overflow-hidden">
+      <div className="px-5 sm:px-6 py-4 border-b border-black/5 flex flex-wrap items-center gap-3">
+        <div className="mr-auto">
+          <h3 className="text-[15px] font-bold text-brand-950">Últimos lançamentos{scope ? ` · ${scope.name}` : ''}</h3>
+          <p className="mt-0.5 text-xs text-slate-500">Os {(lista || []).length} mais recentes</p>
+        </div>
+        <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Filtrar lançamentos" aria-label="Filtrar lançamentos" className="campo !w-52 !min-h-10 !py-1.5" />
+        <Segmento rotulo="Tipo de lançamento" valor={ver} onTrocar={setVer} opcoes={[{ id: 'todos', label: 'Todos' }, { id: 'out', label: 'Saídas' }, { id: 'in', label: 'Entradas' }]} />
       </div>
-      <div className="flex justify-between text-[10px] font-bold text-slate-400 mt-2">
-        <span>{series.length ? dayShort(series[0].day) : ''}</span>
-        <span>Hoje</span>
-      </div>
-    </div>
+      {!visiveis.length ? (
+        <p className="px-6 py-8 text-sm text-slate-500 text-center">{lista?.length ? 'Nenhum lançamento com esse filtro.' : 'Sem lançamentos no período.'}</p>
+      ) : (
+        <div className="divide-y divide-black/5">
+          {visiveis.map((t) => (
+            <div key={t.id} className="px-5 sm:px-6 py-3 flex items-center gap-3 text-sm">
+              {t.direction === 'in' ? <ArrowDownRight size={16} className="text-verde-600 shrink-0" /> : <ArrowUpRight size={16} className="text-slate-400 shrink-0" />}
+              <div className="flex-1 min-w-0">
+                <p className="font-bold text-brand-950 truncate">{t.description}</p>
+                <p className="text-xs text-slate-500 truncate">{[t.connector, t.account, t.category].filter(Boolean).join(' · ')}</p>
+              </div>
+              <span className="text-xs text-slate-500 shrink-0 tabular-nums">{diaBR(t.date)}</span>
+              <span className={`font-bold text-[13px] min-w-24 text-right shrink-0 tabular-nums ${t.direction === 'in' ? 'text-verde-700' : 'text-brand-950'}`}>
+                {t.direction === 'in' ? '+' : t.direction === 'out' ? '−' : ''}{fmtBRL(t.value)}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -379,7 +524,7 @@ function Dashboard({ status, onLock, onReload, toast }) {
   const load = useCallback(
     async ({ silent } = {}) => {
       try {
-        setData(await api.financeSummary());
+        setData(await api.financeSummary(DIAS_PEDIDOS));
       } catch (err) {
         if (!silent) handleErr(err);
       }
@@ -500,7 +645,9 @@ function Dashboard({ status, onLock, onReload, toast }) {
   const view = (bank !== 'all' && data.by_connector?.[bank]) || data.total;
   const scope = bank === 'all' ? null : data.connectors.find((c) => c.item_id === bank);
   const invRows = invView === 'class' ? view.investments : view.investments_by_institution;
-  const assetTotal = Math.max(view.bank_total + view.invest_total, 1);
+  // A fatura vencida há muito tempo já foi substituída por outra: a próxima vem primeiro.
+  const faturas = view.upcoming || [];
+  const proxima = faturas.find((u) => u.due_date && faltamDias(u.due_date) >= 0) || faturas[0];
 
   return (
     <div className="px-3 md:px-6 pb-8 space-y-4">
@@ -536,7 +683,7 @@ function Dashboard({ status, onLock, onReload, toast }) {
       </div>
 
       {/* Filtro por instituição — recalcula o painel inteiro */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1 -mx-1 px-1">
+      <div className="flex items-center gap-2 overflow-x-auto [scrollbar-width:none] pb-1 -mx-1 px-1">
         <button
           onClick={() => setBank('all')}
           className={`shrink-0 inline-flex items-center gap-2 rounded-2xl border px-3.5 py-2.5 transition-colors ${
@@ -548,7 +695,7 @@ function Dashboard({ status, onLock, onReload, toast }) {
           <Wallet size={16} className="shrink-0" />
           <span className="text-left leading-tight">
             <span className="block text-xs font-extrabold">Todos</span>
-            <span className={`block text-[10px] font-bold ${bank === 'all' ? 'text-white/70' : 'text-slate-400'}`}>
+            <span className={`block text-[11px] font-bold ${bank === 'all' ? 'opacity-70' : 'text-slate-500'}`}>
               {fmtBRL(data.total.net_worth)}
             </span>
           </span>
@@ -566,7 +713,7 @@ function Dashboard({ status, onLock, onReload, toast }) {
               <BankLogo src={c.image} name={c.name} size="w-6 h-6" />
               <span className="text-left leading-tight">
                 <span className="block text-xs font-extrabold whitespace-nowrap">{c.name}</span>
-                <span className={`block text-[10px] font-bold ${on ? 'text-white/70' : 'text-slate-400'}`}>
+                <span className={`block text-[11px] font-bold ${on ? 'opacity-70' : 'text-slate-500'}`}>
                   {fmtBRL(c.net_worth)}
                 </span>
               </span>
@@ -575,67 +722,37 @@ function Dashboard({ status, onLock, onReload, toast }) {
         })}
       </div>
 
-      {/* Placar principal */}
-      <section className="bg-white rounded-3xl border border-black/5 shadow-sm p-6 sm:p-7">
-        <div className="flex items-start justify-between gap-4 flex-wrap">
-          <div className="min-w-0">
-            <p className="text-[13px] text-slate-500 mb-2">
-              Patrimônio líquido{scope ? ` · ${scope.name}` : ''}
-            </p>
-            <p className="text-4xl font-extrabold tracking-tight text-brand-950 leading-none">{fmtBRL(view.net_worth)}</p>
-            <p className="text-xs font-semibold text-slate-400 mt-2">
-              {fmtBRL(view.bank_total)} em conta
-              {view.invest_total > 0 && <> · {fmtBRL(view.invest_total)} investido</>}
-              {view.credit_owed !== 0 && <> · −{fmtBRL(view.credit_owed)} em cartões</>}
-            </p>
-          </div>
-          {view.invest_total > 0 && (
-            <div className="w-full sm:w-56">
-              <div className="flex h-2 rounded-full overflow-hidden bg-black/[0.06]">
-                <span className="bg-brand-500 h-full" style={{ width: `${(view.bank_total / assetTotal) * 100}%` }} />
-                <span className="bg-sun-400 h-full" style={{ width: `${(view.invest_total / assetTotal) * 100}%` }} />
-              </div>
-              <div className="flex justify-between text-[10px] font-bold text-slate-400 mt-1.5">
-                <span className="text-brand-700">Conta {Math.round((view.bank_total / assetTotal) * 100)}%</span>
-                <span className="text-brand-800">Investido {Math.round((view.invest_total / assetTotal) * 100)}%</span>
-              </div>
-            </div>
-          )}
-        </div>
-      </section>
-
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatTile icon={Landmark} label="Em conta" value={fmtBRL(view.bank_total)} sub="saldo disponível" />
-        <StatTile
-          icon={PiggyBank}
-          label="Investido"
-          value={fmtBRL(view.invest_total)}
-          sub={view.invest_total > 0 ? `${view.investments.length} classe(s)` : 'sem investimentos'}
-          tone="sun"
-        />
-        <StatTile
-          icon={CreditCard}
-          label="Fatura aberta"
-          value={fmtBRL(view.credit_owed)}
-          sub={view.credit_limit > 0 ? `${Math.round(view.credit_usage * 100)}% do limite usado` : 'sem cartões'}
-          tone="flame"
-          bar={view.credit_limit > 0 && <ShareBar pct={view.credit_usage} tone="flame" className="mt-2.5" />}
-        />
-        <StatTile
-          icon={TrendingDown}
-          label="Gasto do mês"
-          value={fmtBRL(view.month_expense)}
-          sub={`cartão ${fmtBRL(view.card_month)} · conta ${fmtBRL(view.bank_out_month)}`}
-          tone="slate"
-          extra={<TrendChip value={view.expense_trend} />}
-        />
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+        <Patrimonio view={view} scope={scope} />
+        <GastoDoMes view={view} data={data} chave={bank} />
       </div>
 
-      <ExpenseChart series={view.series || []} />
+      <div onPointerMove={seguirLuz} className={`grid gap-4 sm:grid-cols-2 ${view.credit_limit > 0 ? 'xl:grid-cols-[1.6fr_1fr_1fr_1fr]' : 'xl:grid-cols-3'}`}>
+        {view.credit_limit > 0 && (
+          <Secao className="cartao luz p-5 flex items-center gap-5">
+            <Mostrador fracao={view.credit_usage} rotulo={`${Math.round(view.credit_usage * 100)}% do limite dos cartões em uso`} />
+            <div className="min-w-0">
+              <p className="flex items-center gap-2 text-xs font-bold text-slate-500"><CreditCard size={15} strokeWidth={1.8} className="shrink-0 text-slate-400" /> Limite em uso</p>
+              <p className="mt-2 text-lg leading-tight tracking-tight text-brand-950 tabular-nums">{fmtBRL(view.credit_owed)}</p>
+              <p className="mt-1 text-xs leading-relaxed text-slate-500">de {fmtBRL(view.credit_limit)}. Livre: {fmtBRL(view.credit_available)}.</p>
+            </div>
+          </Secao>
+        )}
+        <StatTile
+          icon={CalendarClock}
+          label="Próxima fatura"
+          value={proxima ? fmtBRL(proxima.amount) : fmtBRL(0)}
+          sub={proxima ? `${proxima.connector}${proxima.due_date ? ` · ${quandoVence(proxima.due_date)}` : ''}` : 'nenhuma em aberto'}
+        />
+        <StatTile icon={CreditCard} label="No cartão, este mês" value={fmtBRL(view.card_month)} sub="compras lançadas" />
+        <StatTile icon={Landmark} label="Da conta, este mês" value={fmtBRL(view.bank_out_month)} sub="saídas da conta" />
+      </div>
+
+      <PorDia series={view.series || []} />
 
       {/* Composição: contas, cartões e ativos */}
-      <div className="grid gap-5 lg:grid-cols-3">
-        <section className="bg-white rounded-3xl border border-black/5 shadow-sm p-6">
+      <div className="grid gap-4 lg:grid-cols-3 items-start">
+        <section className="cartao p-6">
           <div className="flex items-center gap-2 mb-4">
             <p className="text-[13px] text-slate-500">Contas bancárias</p>
           </div>
@@ -686,7 +803,7 @@ function Dashboard({ status, onLock, onReload, toast }) {
           </div>
         </section>
 
-        <section className="bg-white rounded-3xl border border-black/5 shadow-sm p-6">
+        <section className="cartao p-6">
           <div className="flex items-center gap-2 mb-4">
             <span className="w-8 h-8 rounded-xl bg-flame-50 text-flame-700 flex items-center justify-center">
               <CreditCard size={15} />
@@ -713,7 +830,7 @@ function Dashboard({ status, onLock, onReload, toast }) {
                   <p className="font-bold text-brand-950 text-sm truncate">{c.name}</p>
                   <p className="text-xs text-slate-500 truncate">
                     {c.number || c.connector}
-                    {c.due_date && ` · vence ${dateBR(c.due_date)}`}
+                    {c.due_date && ` · vence ${diaBR(c.due_date)}`}
                   </p>
                 </div>
                 <span className="font-extrabold text-flame-700 text-sm shrink-0">{fmtBRL(c.balance)}</span>
@@ -725,10 +842,10 @@ function Dashboard({ status, onLock, onReload, toast }) {
           </div>
         </section>
 
-        <section className="bg-white rounded-3xl border border-black/5 shadow-sm p-6">
+        <section className="cartao p-6">
           <div className="flex items-center gap-2 mb-4">
             <p className="text-[13px] text-slate-500">Investimentos</p>
-            <div className="ml-auto flex rounded-full bg-black/[0.04] p-0.5 text-[10px] font-extrabold">
+            <div className="ml-auto flex rounded-full bg-black/[0.04] p-0.5 text-[11px] font-extrabold">
               <button
                 onClick={() => setInvView('class')}
                 className={`px-2 py-1 rounded-full transition-colors ${
@@ -772,31 +889,11 @@ function Dashboard({ status, onLock, onReload, toast }) {
       </div>
 
       {/* Categorias e faturas */}
-      <div className="grid gap-5 lg:grid-cols-2">
-        <section className="bg-white rounded-3xl border border-black/5 shadow-sm overflow-hidden">
-          <div className="px-6 py-4 border-b border-black/5 flex items-center justify-between">
-            <h3 className="text-[15px] font-bold text-brand-950">Gastos por categoria (mês)</h3>
-            <span className="text-[11px] font-bold text-slate-400">{fmtBRL(view.month_expense)}</span>
-          </div>
-          {(view.categories || []).length === 0 ? (
-            <p className="px-6 py-8 text-sm text-slate-500 text-center">Sem gastos no mês ainda.</p>
-          ) : (
-            <div className="divide-y divide-black/5">
-              {view.categories.map((c) => (
-                <div key={c.name} className="px-6 py-3 flex items-center gap-3 text-sm">
-                  <span className="flex-1 min-w-0 truncate font-bold text-brand-950 capitalize">{c.name}</span>
-                  <span className="text-[10px] font-bold text-slate-400 shrink-0">{(c.share * 100).toFixed(0)}%</span>
-                  <span className="w-20 shrink-0">
-                    <ShareBar pct={c.share} tone="flame" />
-                  </span>
-                  <span className="font-extrabold text-brand-700 text-xs w-20 text-right shrink-0">{fmtBRL(c.total)}</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
+      <div className="grid gap-4 lg:grid-cols-2 items-start">
+        <Categorias view={view} mes={nomeMes(data.month)} />
 
-        <section className="bg-white rounded-3xl border border-black/5 shadow-sm overflow-hidden">
+        <div className="grid gap-4">
+        <section className="cartao overflow-hidden">
           <div className="px-6 py-4 border-b border-black/5">
             <h3 className="text-[15px] font-bold text-brand-950">Contas a pagar (cartões)</h3>
           </div>
@@ -812,7 +909,7 @@ function Dashboard({ status, onLock, onReload, toast }) {
                     <p className="text-xs text-slate-500 truncate">{u.name}</p>
                   </div>
                   {u.due_date && (
-                    <span className="text-[11px] font-bold text-slate-400 shrink-0">vence {dateBR(u.due_date)}</span>
+                    <span className="text-[11px] font-bold text-slate-400 shrink-0">{diaBR(u.due_date)} · {quandoVence(u.due_date)}</span>
                   )}
                   <span className="font-extrabold text-flame-700 text-xs w-20 text-right shrink-0">{fmtBRL(u.amount)}</span>
                 </div>
@@ -820,10 +917,8 @@ function Dashboard({ status, onLock, onReload, toast }) {
             </div>
           )}
         </section>
-      </div>
 
-      {/* Contas e cartões (lista completa do recorte) */}
-      <section className="bg-white rounded-3xl border border-black/5 shadow-sm overflow-hidden">
+      <section className="cartao overflow-hidden">
         <div className="px-6 py-4 border-b border-black/5 flex items-center justify-between">
           <h3 className="text-[15px] font-bold text-brand-950">Contas e cartões</h3>
           <span className="text-[11px] font-bold text-slate-400">{(view.accounts || []).length} no total</span>
@@ -849,48 +944,13 @@ function Dashboard({ status, onLock, onReload, toast }) {
           })}
         </div>
       </section>
-
-      {/* Lançamentos */}
-      <section className="bg-white rounded-3xl border border-black/5 shadow-sm overflow-hidden">
-        <div className="px-6 py-4 border-b border-black/5 flex items-center justify-between">
-          <h3 className="text-[15px] font-bold text-brand-950">Últimos lançamentos</h3>
-          {scope && <span className="text-[11px] font-bold text-brand-600">{scope.name}</span>}
         </div>
-        {(view.recent || []).length === 0 ? (
-          <p className="px-6 py-8 text-sm text-slate-500 text-center">Sem lançamentos no período.</p>
-        ) : (
-          <div className="divide-y divide-black/5">
-            {view.recent.map((t) => (
-              <div key={t.id} className="px-6 py-3 flex items-center gap-3 text-sm">
-                {t.direction === 'in' ? (
-                  <ArrowDownRight size={15} className="text-brand-600 shrink-0" />
-                ) : (
-                  <ArrowUpRight size={15} className="text-flame-600 shrink-0" />
-                )}
-                <div className="flex-1 min-w-0">
-                  <p className="font-bold text-brand-950 truncate">{t.description}</p>
-                  <p className="text-xs text-slate-500 truncate">
-                    {t.connector} · {t.account}
-                    {t.category ? ` · ${t.category}` : ''}
-                  </p>
-                </div>
-                <span className="text-xs text-slate-500 shrink-0">{dateBR(t.date)}</span>
-                <span
-                  className={`font-extrabold text-xs w-20 text-right shrink-0 ${
-                    t.direction === 'in' ? 'text-brand-700' : 'text-flame-700'
-                  }`}
-                >
-                  {t.direction === 'in' ? '+' : '−'}
-                  {fmtBRL(t.value)}
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
+      </div>
+
+      <Lancamentos lista={view.recent} scope={scope} />
 
       {/* Conexões */}
-      <section className="bg-white rounded-3xl border border-black/5 shadow-sm overflow-hidden">
+      <section className="cartao overflow-hidden">
         <div className="px-6 py-4 border-b border-black/5">
           <h3 className="text-[15px] font-bold text-brand-950">Conexões</h3>
         </div>
