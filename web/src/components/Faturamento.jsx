@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  CircleDollarSign, FileText, ReceiptText, TrendingUp, TrendingDown, Ban, Package, Ruler, Users, MapPin, Wallet, Layers, Boxes,
+  CircleDollarSign, FileText, Target, ReceiptText, TrendingUp, TrendingDown, Ban, Package, Ruler, Users, MapPin, Wallet, Layers, Boxes,
   LoaderCircle, Search, ChevronLeft, ChevronRight, X, CalendarDays, Filter, Download, ArrowLeft, UserPlus, CalendarRange
 } from 'lucide-react';
 import { faturamentoApi } from '../api';
 import { useToast } from './Toast';
-import { BarraPartes, Barras, Faisca, Linhas, NumeroAnimado, Secao } from './graficos';
+import { BarraPartes, Barras, Faisca, Linhas, Secao } from './graficos';
+import { Mostrador, Recorte, Rolagem, seguirLuz, useReordenar } from './interativos';
 
 // ------------------------------------------------------------------ formatos
 
@@ -159,7 +160,7 @@ function Segmentos({ opcoes, valor, onChange, pequeno }) {
 
 function Tile({ icon: Icon, label, value, sub, children }) {
   return (
-    <Secao className={`${card} p-5 flex flex-col`}>
+    <Secao className={`${card} luz p-5 flex flex-col`}>
       <p className="flex items-center gap-2 text-xs font-bold text-slate-500">
         <Icon size={15} strokeWidth={1.8} className="text-slate-400" /> {label}
       </p>
@@ -192,16 +193,26 @@ function Destaque({ dados, nome, nomeAnt, nomePas }) {
   const uteis = r.ate_hoje ? [diasUteis(de, hoje), diasUteis(de, ate)] : null;
   const previsao = uteis && uteis[0] < uteis[1] && uteis[0] / uteis[1] >= 0.25 && r.total > 0 ? (r.total / uteis[0]) * uteis[1] : 0;
   const temPassado = r.ano_passado.total > 0;
+  const [lido, setLido] = useState(null);
+  useEffect(() => setLido(null), [dados]);
+  const lendo = lido != null && valores[lido] != null;
   return (
     <Secao className="ink border rounded-3xl grid grid-cols-1 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] items-center">
       <div className="p-6 sm:p-7 min-w-0">
-        <p className="text-xs font-bold text-slate-500">Faturado · {nome}</p>
+        <p className="text-xs font-bold text-slate-500">{lendo ? `Faturado até ${rotuloPonto(dados.serie[lido].chave, g, true)}` : `Faturado · ${nome}`}</p>
         <p className="mt-2 text-[clamp(2.4rem,1.6rem+2.6vw,3.6rem)] font-medium tracking-[-0.045em] leading-none text-brand-950 whitespace-nowrap">
-          <NumeroAnimado valor={r.total} fmt={brl0} />
+          <Rolagem texto={brl0(lendo ? valores[lido] : r.total)} rapido={lendo} />
         </p>
         <div className="mt-5 space-y-2 text-[13px] font-semibold">
-          <p><Variacao atual={r.total} base={r.anterior.total} rotuloBase={nomeAnt} /></p>
-          {nomePas !== nomeAnt && <p><Variacao atual={r.total} base={r.ano_passado.total} rotuloBase={nomePas} /></p>}
+          {/* Lendo o gráfico: a comparação vale até aquele ponto; a outra guarda o lugar. */}
+          {nomePas !== nomeAnt && <p className={lendo ? 'invisible' : ''}><Variacao atual={r.total} base={r.anterior.total} rotuloBase={nomeAnt} /></p>}
+          <p>
+            {lendo ? (
+              <Variacao atual={valores[lido]} base={passado[lido]} rotuloBase="um ano antes" />
+            ) : (
+              <Variacao atual={r.total} base={r.ano_passado.total} rotuloBase={nomePas} />
+            )}
+          </p>
         </div>
         {previsao > 0 && (
           <p className="mt-4 pt-4 border-t border-black/10 text-xs font-medium text-slate-500">
@@ -229,11 +240,96 @@ function Destaque({ dados, nome, nomeAnt, nomePas }) {
             rotulos={dados.serie.map((p) => rotuloPonto(p.chave, g))}
             fmtEixo={brlCurto}
             fmtValor={brl0}
+            onLer={setLido}
             rotuloDica={(i) => `Até ${rotuloPonto(dados.serie[i].chave, g, true)}`}
           />
         </div>
       )}
     </Secao>
+  );
+}
+
+// Quanto o mesmo período rendeu um ano antes, INTEIRO (o resumo do servidor para na data de hoje).
+function alvoDe({ filtros: { de, ate }, anos, resumo }) {
+  if (!de.endsWith('-01') || ate !== fimDoMes(ate.slice(0, 7))) return resumo.ate_hoje ? 0 : resumo.ano_passado.total;
+  const [ini, fim] = [de, ate].map((d) => `${Number(d.slice(0, 4)) - 1}${d.slice(4, 7)}`);
+  return anos.reduce((s, a) => s + a.meses.reduce((t, v, m) => {
+    const ym = `${a.ano}-${String(m + 1).padStart(2, '0')}`;
+    return ym >= ini && ym <= fim ? t + v : t;
+  }, 0), 0);
+}
+
+// Mostrador: o que já entrou contra o ano passado inteiro, e quanto do tempo já passou.
+function Alvo({ dados, alvo }) {
+  const { resumo: r, hoje, filtros: { de, ate } } = dados;
+  const falta = alvo - r.total;
+  const ritmo = r.ate_hoje ? diasUteis(de, hoje) / Math.max(1, diasUteis(de, ate)) : 0;
+  const [y1, y2] = [de, ate].map((d) => Number(d.slice(0, 4)) - 1);
+  const nome = nomePeriodo(`${y1}${de.slice(4)}`, ate.endsWith('-02-29') || ate.endsWith('-02-28') ? fimDoMes(`${y2}-02`) : `${y2}${ate.slice(4)}`);
+  const pct = Math.round((r.total / alvo) * 100);
+  return (
+    <Secao className={`${card} luz p-5 flex items-center gap-5`}>
+      <Mostrador fracao={r.total / alvo} ritmo={ritmo} rotulo={`${pct}% de ${nome}`} />
+      <div className="min-w-0">
+        <p className="flex items-center gap-2 text-xs font-bold text-slate-500">
+          <Target size={15} strokeWidth={1.8} className="shrink-0 text-slate-400" /> Contra o ano passado
+        </p>
+        <p className="mt-2 text-lg leading-tight tracking-tight text-brand-950 tabular-nums">
+          {falta > 0 ? `${r.ate_hoje ? 'Faltam' : 'Ficou'} ${brl0(falta)}${r.ate_hoje ? '' : ' abaixo'}` : `${brl0(-falta)} acima`}
+        </p>
+        <p className="mt-1 text-xs leading-relaxed text-slate-500">
+          {falta > 0 && r.ate_hoje ? 'para igualar' : 'de'} {nome.replace(/^Ano de /, '').replace(/^./, (c) => c.toLowerCase())}{r.ate_hoje ? ' inteiro' : ''} ({brl0(alvo)}).
+        </p>
+        {ritmo > 0 && ritmo < 1 && (
+          <p className="mt-1 text-xs text-slate-500">
+            <i className="inline-block w-0.5 h-3 mr-1.5 align-[-1px] rounded-full bg-flame-600" />
+            {Math.round(ritmo * 100)}% dos dias úteis já passaram
+          </p>
+        )}
+      </div>
+    </Secao>
+  );
+}
+
+// Toda a história em barras de um mês, com o período escolhido recortado por cima.
+function LinhaDoTempo({ dados, de, ate, onPeriodo }) {
+  const { anos, hoje, primeira_nota: primeira } = dados;
+  const ultimo = (ate > hoje ? ate : hoje).slice(0, 7);
+  const meses = useMemo(() => {
+    const porAno = new Map(anos.map((a) => [a.ano, a.meses]));
+    const out = [];
+    let [y, m] = primeira.split('-').map(Number);
+    for (let k = 0; k < 360; k++) {
+      const chave = `${y}-${String(m).padStart(2, '0')}`;
+      if (chave > ultimo) break;
+      out.push({ chave, total: porAno.get(String(y))?.[m - 1] || 0 });
+      if (++m > 12) [y, m] = [y + 1, 1];
+    }
+    return out;
+  }, [anos, primeira, ultimo]);
+  if (meses.length < 4) return null;
+  const n = meses.length;
+  // Posição de um dia na linha, em meses (o fim do dia, para a ponta direita).
+  const posicao = (dia, somar) => {
+    const [y0, m0] = meses[0].chave.split('-').map(Number);
+    const [y, m, d] = dia.split('-').map(Number);
+    const p = (y - y0) * 12 + (m - m0) + (d - 1 + somar) / Number(fimDoMes(dia.slice(0, 7)).slice(8));
+    return Math.max(0, Math.min(n, p));
+  };
+  const intervalo = (i, j) => [`${meses[i].chave}-01`, fimDoMes(meses[j].chave)];
+  const inicio = Math.min(posicao(de, 0), n - 0.05);
+  return (
+    <Recorte
+      meses={meses}
+      inicio={inicio}
+      fim={Math.max(inicio + 0.05, posicao(ate, 1))}
+      fmt={brl0}
+      nome={(i, j) => nomePeriodo(...intervalo(i, j))}
+      onEscolher={(i, j) => {
+        const [a, b] = intervalo(i, j);
+        onPeriodo({ de: a, ate: b });
+      }}
+    />
   );
 }
 
@@ -275,18 +371,21 @@ function Ranking({ icon: Icon, titulo, dica, linhas, unidade = 'un.', vazio, mos
   const max = Math.max(...linhas.map((r) => r.total), 1);
   const total = linhas.reduce((s, r) => s + r.total, 0) || 1;
   const visiveis = todos ? linhas : linhas.slice(0, limite);
+  const lista = useRef(null);
+  useReordenar(lista, linhas);
   return (
     <Secao className={`${card} overflow-hidden`}>
       <Cabecalho icon={Icon} titulo={titulo} dica={dica} />
       {!linhas.length ? (
         <p className="px-6 py-8 text-sm text-slate-500 text-center">{vazio}</p>
       ) : (
-        <div className="divide-y divide-black/5 border-t border-black/5">
+        <div ref={lista} className="relative divide-y divide-black/5 border-t border-black/5">
           {visiveis.map((r, i) => {
             const sel = ativo === r.chave;
             return (
               <button
                 key={r.chave}
+                data-linha={r.chave}
                 onClick={onClick ? () => onClick(r.chave) : undefined}
                 title={onClick ? (sel ? 'Tirar este filtro' : `Filtrar por ${r.chave}`) : undefined}
                 className={`block w-full px-5 sm:px-6 py-2.5 text-sm text-left transition-colors ${onClick ? 'hover:bg-brand-50/60' : 'cursor-default'} ${sel ? 'bg-brand-50' : ''}`}
@@ -829,7 +928,7 @@ export default function Faturamento({ onAuthError }) {
     const p = presetDe(id, dados.primeira_nota);
     return p && p.de === filtros.de && p.ate === filtros.ate;
   });
-  const presetAtivo = presets.includes(presetClicado) ? presetClicado : presets[0];
+  const presetAtivo = presets.includes(presetClicado) ? presetClicado : presets.includes('ano') ? 'ano' : presets[0];
   const ativos = Object.keys(SEM_FILTRO).filter((k) => filtros[k]);
   const anoSelecionado = ehAnoInteiro(de, ate) ? de.slice(0, 4) : null;
   const nomeAnt = nomePeriodo(r.anterior.de, r.anterior.ate);
@@ -838,6 +937,7 @@ export default function Faturamento({ onAuthError }) {
   const placas = dados.categorias.find((c) => c.chave === 'Placas');
   const o = dados.opcoes;
   const vividos = dados.serie.filter((p) => jaComecou(p.chave, dados.filtros.granularidade, dados.hoje));
+  const alvo = alvoDe(dados);
 
   return (
     <div className="px-3 md:px-6 pb-8 space-y-4">
@@ -897,6 +997,7 @@ export default function Faturamento({ onAuthError }) {
             </button>
           </div>
         </div>
+        <LinhaDoTempo dados={dados} de={filtros.de} ate={filtros.ate} onPeriodo={mudarPeriodo} />
         {maisFiltros && (
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 pt-1">
             <CampoTexto label="Cliente" value={filtros.cliente} onChange={(v) => mudar({ cliente: v })} placeholder="nome ou CPF/CNPJ" />
@@ -933,11 +1034,12 @@ export default function Faturamento({ onAuthError }) {
       {/* ---- números */}
       <div className={`space-y-5 transition-opacity duration-200 ${carregando ? 'opacity-60' : ''}`} aria-busy={carregando}>
       <Destaque dados={dados} nome={nomePeriodo(de, ate)} nomeAnt={nomeAnt} nomePas={nomePas} />
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div onPointerMove={seguirLuz} className={`grid grid-cols-1 gap-4 ${alvo ? 'sm:grid-cols-2 xl:grid-cols-[1.6fr_1fr_1fr_1fr]' : 'sm:grid-cols-3'}`}>
+        {alvo > 0 && <Alvo dados={dados} alvo={alvo} />}
         <Tile
           icon={FileText}
           label="Notas emitidas"
-          value={<NumeroAnimado valor={r.notas} fmt={(n) => numero(Math.round(n))} />}
+          value={<Rolagem texto={numero(r.notas)} />}
           sub={<Variacao atual={r.notas} base={r.ano_passado.notas} rotuloBase="um ano antes" fmt={numero} />}
         >
           <Faisca valores={vividos.map((p) => p.notas)} />
@@ -945,7 +1047,7 @@ export default function Faturamento({ onAuthError }) {
         <Tile
           icon={ReceiptText}
           label="Ticket médio"
-          value={<NumeroAnimado valor={r.ticket_medio} fmt={brl0} />}
+          value={<Rolagem texto={brl0(r.ticket_medio)} />}
           sub={<Variacao atual={r.ticket_medio} base={r.ano_passado.ticket_medio} rotuloBase="um ano antes" />}
         >
           <Faisca valores={vividos.filter((p) => p.notas).map((p) => p.ticket_medio)} />
@@ -953,7 +1055,7 @@ export default function Faturamento({ onAuthError }) {
         <Tile
           icon={Users}
           label="Clientes que compraram"
-          value={<NumeroAnimado valor={r.clientes} fmt={(n) => numero(Math.round(n))} />}
+          value={<Rolagem texto={numero(r.clientes)} />}
           sub={
             <span className="inline-flex items-center gap-1">
               <UserPlus size={12} /> {r.clientes_novos} novo{r.clientes_novos !== 1 ? 's' : ''} · {r.clientes - r.clientes_novos} já compravam
@@ -1111,11 +1213,14 @@ export default function Faturamento({ onAuthError }) {
 function ClientesLista({ clientes, total, ativo, onClick }) {
   const [todos, setTodos] = useState(false);
   const lista = todos ? clientes.slice(0, 100) : clientes.slice(0, 10);
+  const caixa = useRef(null);
+  useReordenar(caixa, clientes);
   return (
-    <div className="divide-y divide-black/5 border-t border-black/5">
+    <div ref={caixa} className="relative divide-y divide-black/5 border-t border-black/5">
       {lista.map((c, i) => (
         <button
           key={c.chave}
+          data-linha={c.chave}
           onClick={() => onClick(c.nome)}
           className={`w-full px-5 sm:px-6 py-2.5 flex items-center gap-3 text-sm text-left hover:bg-brand-50/60 ${ativo === c.nome ? 'bg-brand-50' : ''}`}
         >

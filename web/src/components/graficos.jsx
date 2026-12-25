@@ -3,8 +3,6 @@
 // recalcular a página, e o canto arredondado não deforma.
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
-const semMovimento = () => document.hidden || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
 // Escala "redonda" para o eixo.
 export function escala(max, n = 4) {
   if (max <= 0) return { topo: 1, passos: [0] };
@@ -53,41 +51,6 @@ export function Secao({ className = '', children }) {
       {children}
     </section>
   );
-}
-
-// Número que conta do valor anterior até o novo. Escreve direto no texto: não redesenha a tela.
-export function NumeroAnimado({ valor, fmt }) {
-  const ref = useRef(null);
-  const anterior = useRef(0);
-  const fmtRef = useRef(fmt);
-  fmtRef.current = fmt;
-  useLayoutEffect(() => {
-    const el = ref.current;
-    const de = anterior.current;
-    const final = () => {
-      anterior.current = valor;
-      el.textContent = fmtRef.current(valor);
-    };
-    if (de === valor || semMovimento()) {
-      final();
-      return undefined;
-    }
-    let quadro;
-    const inicio = performance.now();
-    const passo = (agora) => {
-      const t = Math.min(1, Math.max(0, (agora - inicio) / 650));
-      if (t === 1) return final();
-      const v = de + (valor - de) * (1 - (1 - t) ** 4);
-      anterior.current = v;
-      el.textContent = fmtRef.current(v);
-      quadro = requestAnimationFrame(passo);
-      return undefined;
-    };
-    el.textContent = fmtRef.current(de);
-    quadro = requestAnimationFrame(passo);
-    return () => cancelAnimationFrame(quadro);
-  }, [valor]);
-  return <span ref={ref}>{fmt(valor)}</span>;
 }
 
 // Fica ao lado do ponto e nunca sai do gráfico (importa no celular).
@@ -290,11 +253,18 @@ function curva(p) {
 /**
  * Linhas com cruz de leitura. series: [{ chave, rotulo?, cor, valores: [n|null], grosso?, area? }]
  * `desenho` muda = as linhas são desenhadas de novo.
+ * `onLer(i|null)`: a leitura aparece fora do gráfico (sem dica); o que vem depois do ponto apaga.
  */
-export function Linhas({ series, rotulos, fmtEixo, fmtValor, altura = 250, rotuloDica, desenho = '', titulo = 'gráfico de linhas' }) {
+export function Linhas({ series, rotulos, fmtEixo, fmtValor, altura = 250, rotuloDica, desenho = '', titulo = 'gráfico de linhas', onLer }) {
   const [ref, w] = useLargura();
-  const [hover, setHover] = useState(null);
+  const [bruto, setHover] = useState(null);
   const id = useId().replace(/:/g, '');
+  // Lendo fora do gráfico, o ponto para no último dia que já aconteceu.
+  const ultimo = onLer ? Math.max(0, ...series.map((s) => s.valores.findLastIndex((v) => v != null))) : rotulos.length - 1;
+  const hover = bruto == null ? null : Math.min(bruto, ultimo);
+  const lerRef = useRef(onLer);
+  lerRef.current = onLer;
+  useEffect(() => lerRef.current?.(hover), [hover]);
   const m = { l: 58, r: 16, t: 14, b: 26 };
   const pw = Math.max(50, w - m.l - m.r);
   const ph = altura - m.t - m.b;
@@ -317,12 +287,19 @@ export function Linhas({ series, rotulos, fmtEixo, fmtValor, altura = 250, rotul
         height={altura}
         className="grafico block overflow-visible"
         onMouseMove={mover}
+        onPointerMove={mover}
+        style={{ touchAction: 'pan-y' }}
         role="img"
         aria-label={`${titulo}. Use as setas para ler os valores.`}
         tabIndex={0}
         onKeyDown={teclas(n, setHover)}
         onBlur={() => setHover(null)}
       >
+        {onLer && (
+          <clipPath id={`${id}lido`}>
+            <rect x={0} y={0} width={hover == null ? w + 20 : x(hover)} height={altura} />
+          </clipPath>
+        )}
         <Eixo passos={passos} y={y} x1={m.l} x2={m.l + pw} fmt={fmtEixo} />
         {rotulos.map((r, i) =>
           i % cada === 0 ? (
@@ -339,6 +316,8 @@ export function Linhas({ series, rotulos, fmtEixo, fmtValor, altura = 250, rotul
           const fim = p.at(-1);
           return (
             <g key={`${s.chave}-${desenho}`}>
+              {onLer && hover != null && <path d={d} fill="none" strokeWidth="2" strokeLinecap="round" style={{ stroke: s.cor, opacity: 0.28 }} />}
+              <g clipPath={onLer ? `url(#${id}lido)` : undefined}>
               {s.area && p.length > 1 && (
                 <>
                   <linearGradient id={`${id}${s.chave}`} x1="0" x2="0" y1="0" y2="1">
@@ -349,6 +328,7 @@ export function Linhas({ series, rotulos, fmtEixo, fmtValor, altura = 250, rotul
                 </>
               )}
               <path className="traco" pathLength="1" d={d} fill="none" style={{ stroke: s.cor }} strokeWidth={s.grosso ? 2.5 : 2} strokeLinejoin="round" strokeLinecap="round" />
+              </g>
               {(s.grosso || p.length === 1) && hover == null && (
                 <circle className="mancha" cx={fim[0]} cy={fim[1]} r="4.5" style={{ fill: s.cor, stroke: 'var(--viz-superficie)' }} strokeWidth="2" />
               )}
@@ -360,7 +340,7 @@ export function Linhas({ series, rotulos, fmtEixo, fmtValor, altura = 250, rotul
         ))}
         <rect x={m.l} y={m.t} width={pw} height={ph} fill="transparent" />
       </svg>
-      {lidas.length > 0 && (
+      {lidas.length > 0 && !onLer && (
         <Dica x={x(hover)} largura={w}>
           <p className="font-extrabold text-brand-950 mb-1">{rotuloDica(hover)}</p>
           {[...lidas]

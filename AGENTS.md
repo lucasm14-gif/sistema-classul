@@ -43,6 +43,7 @@ WhatsApp Web ──(extensão Chrome)──▶ Sistema (Vercel: React + API serv
 | `web/` | Frontend React 19 + Vite + Tailwind v4. Abas em `web/src/components/*.jsx`, chamadas à API em `web/src/api.js`. |
 | `web/src/rota.js` | Endereço das telas: `#aba/visão/item` (ex.: `#atendimento/fila/agente-12`, `#board/lista/sem-data`). Use `irPara()` e `useRota()`. |
 | `web/src/ui.jsx`, `index.css`, `confirmar.js` | Peças comuns: `Segmento`, `Abertura`, `Vazio`; classes `.cartao .btn .campo .rotulo .selo .opcao`; `confirmar()`/`perguntar()` no lugar de `confirm`/`prompt`. |
+| `web/src/components/interativos.jsx` | Peças inspiradas no React Bits, sem biblioteca: `Rolagem` (algarismos), `Mostrador`, `Recorte` (período na linha do tempo), `seguirLuz` + classe `.luz`, `useReordenar`. |
 | `extension/` | Extensão Chrome MV3 para o WhatsApp Web (React sob demanda). Versão em `extension/public/manifest.json`. |
 | `server/` | Versão antiga para VPS/Docker. **Não é o que roda em produção.** |
 | `conector-mimaki/` | Conector da impressora UV Mimaki UJF-3042FX (C#, compilado no próprio Windows pelo `instalar.bat`). Roda no computador ligado à máquina pelo USB e atende a aba Mimaki em `http://127.0.0.1:47042`. Só aceita pedidos vindos do endereço de produção. |

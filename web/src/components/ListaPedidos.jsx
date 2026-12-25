@@ -33,7 +33,7 @@ function Marca({ marcado, parcial = false, onTrocar, rotulo }) {
   }, [parcial]);
   return (
     <label className="shrink-0 w-11 h-11 flex items-center justify-center cursor-pointer">
-      <input ref={ref} type="checkbox" checked={marcado} onChange={onTrocar} aria-label={rotulo} className="w-4 h-4 accent-brand-600" />
+      <input ref={ref} type="checkbox" checked={marcado} onChange={onTrocar} aria-label={rotulo} className="marca" />
     </label>
   );
 }

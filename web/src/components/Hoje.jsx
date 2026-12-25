@@ -9,6 +9,7 @@ import { atualizarPainel, usePainel } from '../painel';
 import { irPara } from '../rota';
 import { haQuanto } from '../ui';
 import { usePolling } from '../usePolling';
+import { Rolagem, seguirLuz } from './interativos';
 import PedidoEmJanela from './PedidoEmJanela';
 import { useToast } from './Toast';
 
@@ -179,21 +180,21 @@ function Entregas({ pedidos, dia, onDia, onAbrir, onMover, movendo, onRevisar })
 function Caminho({ pedidos }) {
   const devendo = pedidos.filter((o) => !quitado(o) && parseBRL(o.value) > 0);
   return (
-    <section className="cartao xl:col-span-2 grid grid-cols-2 sm:grid-cols-5 overflow-hidden" aria-label="Pedidos por etapa">
+    <section onPointerMove={seguirLuz} className="cartao xl:col-span-2 grid grid-cols-2 sm:grid-cols-5 overflow-hidden" aria-label="Pedidos por etapa">
       {COLUMNS.map((c) => {
         const lista = pedidos.filter((o) => o.status === c.id);
         return (
-          <button key={c.id} onClick={() => irPara('board')} className="px-5 py-4 text-left border-b sm:border-b-0 sm:border-r border-black/5 hover:bg-black/[0.025] transition-colors">
+          <button key={c.id} onClick={() => irPara('board')} className="luz px-5 py-4 text-left border-b sm:border-b-0 sm:border-r border-black/5">
             <span className="flex items-center gap-2 text-xs text-slate-500">
               <i className={`w-2 h-2 rounded-full ${c.color}`} /> {c.curto}
             </span>
-            <span className="mt-1.5 block text-2xl leading-none text-brand-950 tabular-nums">{lista.length}</span>
+            <span className="mt-1.5 block text-2xl leading-none text-brand-950 tabular-nums"><Rolagem texto={lista.length} /></span>
           </button>
         );
       })}
-      <button onClick={() => irPara('board/lista/receber')} className="col-span-2 sm:col-span-1 px-5 py-4 text-left hover:bg-black/[0.025] transition-colors">
+      <button onClick={() => irPara('board/lista/receber')} className="luz col-span-2 sm:col-span-1 px-5 py-4 text-left">
         <span className="block text-xs text-slate-500">A receber</span>
-        <span className="mt-1.5 block text-lg leading-[1.35] text-brand-950 tabular-nums whitespace-nowrap">{reais(devendo)}</span>
+        <span className="mt-1.5 block text-lg leading-[1.35] text-brand-950 tabular-nums whitespace-nowrap"><Rolagem texto={reais(devendo)} /></span>
       </button>
     </section>
   );
