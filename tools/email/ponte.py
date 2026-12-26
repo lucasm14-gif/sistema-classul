@@ -4,29 +4,41 @@
 
 O sistema entra por SSH com uma chave própria, presa a este programa pelo
 ~/.ssh/authorized_keys (command="...",restrict): ela não abre terminal nem outros arquivos.
-Entra um pedido em JSON por stdin e sai uma resposta em JSON por stdout.
+Entra um pedido em JSON por linha no stdin e sai uma resposta em JSON por linha no stdout.
+O programa fica de pé esperando o próximo pedido: abrir a conexão é a parte demorada.
 
 Lê as caixas direto da pasta (formato Maildir), envia pelo sendmail da hospedagem e
 nunca apaga mensagem: "excluir" é mover para a Lixeira (.Trash).
 
+O índice (indice.db, ao lado deste programa) guarda assunto, prévia e texto de cada
+mensagem já vista, para a lista e a busca não abrirem arquivo por arquivo. Pode ser
+apagado: ele se refaz sozinho.
+
 Instalar ou atualizar: tools/email/instalar.sh
 """
 import base64
+import html as html_lib
 import json
 import os
 import re
+import signal
+import sqlite3
 import subprocess
 import sys
 import time
+import unicodedata
 from email import message_from_bytes, policy
-from email.parser import BytesHeaderParser
 from email.utils import getaddresses, parsedate_to_datetime
 from urllib.parse import quote
 
 DOMINIO = 'classul.com.br'
-BASE = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser('~/mail/' + DOMINIO)
+BASE = sys.argv[1] if len(sys.argv) > 1 and sys.argv[1] != '--indexar' else os.path.expanduser('~/mail/' + DOMINIO)
 SENDMAIL = sys.argv[2] if len(sys.argv) > 2 else '/usr/sbin/sendmail'
+INDICE = sys.argv[3] if len(sys.argv) > 3 else os.path.join(os.path.dirname(os.path.abspath(__file__)), 'indice.db')
+ESPERA = 300  # segundos sem pedido até o programa encerrar
 POR_PAGINA = 40
+JANELA = 128 * 1024  # o texto vem no começo do arquivo; o resto costuma ser anexo
+DIAS_TALVEZ = 60
 LIMITE_IMAGENS = 2 * 1024 * 1024
 LIMITE_TEXTO = 1024 * 1024
 LIMITE_ENCAMINHAR = 20 * 1024 * 1024
@@ -114,6 +126,19 @@ def achar(d, ident):
     raise Erro('Esta mensagem não está mais nesta pasta.', 404)
 
 
+def nao_lidas(d):
+    n = 0
+    for sub in ('new', 'cur'):
+        try:
+            nomes = os.listdir(os.path.join(d, sub))
+        except FileNotFoundError:
+            continue
+        for x in nomes:
+            marcas = x.partition(':2,')[2]
+            n += not x.startswith('.') and 'S' not in marcas and 'T' not in marcas
+    return n
+
+
 def pastas(raiz):
     lista = [{'caminho': 'INBOX', 'papel': 'entrada', 'nome': 'INBOX'}]
     usados = set()
@@ -124,7 +149,7 @@ def pastas(raiz):
         usados.add(papel)
         lista.append({'caminho': p, 'papel': papel, 'nome': limpo(nome_pasta(p)).replace('.', ' / ')})
     for p in lista:
-        p['nao_lidas'] = sum(1 for i in itens(dir_pasta(raiz, p['caminho'])) if 'S' not in i[3])
+        p['nao_lidas'] = nao_lidas(dir_pasta(raiz, p['caminho']))
     return lista
 
 
@@ -194,23 +219,17 @@ def data_iso(msg, ordem):
 
 
 def resumo(it, msg):
-    try:
-        tipo = msg.get_content_type()
-    except Exception:
-        tipo = ''
     return {
         'uid': it[1], 'ordem': it[0], 'assunto': texto_cab(msg, 'subject'),
         'de': (pessoas(msg, 'from') or [{'nome': '', 'email': ''}])[0], 'para': pessoas(msg, 'to'),
-        'data': data_iso(msg, it[0]), 'lida': 'S' in it[3], 'respondida': 'R' in it[3], 'estrela': 'F' in it[3],
-        'anexos': 1 if tipo == 'multipart/mixed' else 0,
+        'data': data_iso(msg, it[0]),
     }
 
 
-def cabecalho(caminho):
-    with open(caminho, 'rb') as f:
-        bruto = f.read(65536)
-    corte = re.search(rb'\r?\n\r?\n', bruto)
-    return BytesHeaderParser(policy=policy.default).parsebytes(bruto[:corte.end()] if corte else bruto)
+def situacao(it, caixa, pasta):
+    """Onde está e o que muda na mensagem: mora no nome do arquivo, fora do índice."""
+    papel = 'entrada' if pasta == 'INBOX' else PAPEIS.get(pasta.lower())
+    return {'caixa': caixa, 'pasta': pasta, 'papel': papel, 'lida': 'S' in it[3], 'respondida': 'R' in it[3], 'estrela': 'F' in it[3]}
 
 
 def decodificar(parte):
@@ -291,8 +310,210 @@ def separar(msg):
     return html, texto, embutidas, anexos
 
 
+# ---------- Índice ----------
+
+VERSAO = 1
+_db = [None]
+TEMAS = re.compile(r'\b(placas?|plaquetas?|homenage\w*|trofeus?|medalhas?|estojos?|brindes?|jazigos?|inauguracao|gravacao|gravar|orcamentos?|cotacao)\b')
+FORTES = re.compile(r'\b(placas?|plaquetas?|homenage\w*|trofeus?|medalhas?|estojos?|jazigos?)\b')
+AUTOMATICO = re.compile(r'(no.?reply|nao.?respond|mailer-daemon|postmaster|newsletter|bounce)', re.I)
+
+
+def banco(onde=None):
+    if _db[0] is None:
+        db = sqlite3.connect(onde or INDICE, timeout=5, isolation_level=None)
+        db.execute('PRAGMA journal_mode=WAL')
+        db.execute('PRAGMA synchronous=NORMAL')
+        if db.execute('PRAGMA user_version').fetchone()[0] != VERSAO:
+            db.execute('DROP TABLE IF EXISTS m')
+            db.execute('DROP TABLE IF EXISTS faxina')
+        db.execute('CREATE TABLE IF NOT EXISTS m (caixa TEXT, uid TEXT, ordem INTEGER, mid TEXT, conversa TEXT, anexos INTEGER, talvez INTEGER, resumo TEXT, busca TEXT, PRIMARY KEY (caixa, uid))')
+        db.execute('CREATE INDEX IF NOT EXISTS m_conversa ON m (caixa, conversa)')
+        db.execute('CREATE INDEX IF NOT EXISTS m_mid ON m (caixa, mid)')
+        db.execute('CREATE TABLE IF NOT EXISTS faxina (caixa TEXT PRIMARY KEY, em INTEGER)')
+        db.execute('PRAGMA user_version=%d' % VERSAO)
+        _db[0] = db
+    return _db[0]
+
+
+def sem_indice(erro):
+    """Disco cheio ou arquivo estragado: segue com um índice só na memória deste programa."""
+    if isinstance(erro, sqlite3.DatabaseError) and not isinstance(erro, sqlite3.OperationalError):
+        for fim in ('', '-wal', '-shm'):
+            try:
+                os.unlink(INDICE + fim)
+            except OSError:
+                pass
+    _db[0] = None
+    banco(':memory:')
+
+
+def simples(s):
+    """Minúsculas e sem acento: é como a busca compara."""
+    return ''.join(c for c in unicodedata.normalize('NFKD', s.lower()) if not unicodedata.combining(c))
+
+
+def texto_do_html(h):
+    h = re.sub(r'(?is)<!--.*?-->|<(style|script|head|title)\b.*?</\1\s*>', ' ', h)
+    h = re.sub(r'(?i)<br\s*/?>|</(p|div|tr|li|h\d)>', '\n', h)
+    return html_lib.unescape(re.sub(r'<[^>]+>', ' ', h)).replace('\u200c', '').replace('\u200b', '').replace('\xa0', ' ')
+
+
+def ficha(caixa, it):
+    """Abre a mensagem uma vez e tira o que a lista, a busca e a conversa precisam."""
+    with open(it[2], 'rb') as f:
+        comeco = f.read(JANELA)
+        resto = f.read()
+    msg = message_from_bytes(comeco, policy=policy.default)
+    r = resumo(it, msg)
+    try:
+        h, t, _, anexos = separar(msg)
+    except Exception:
+        h, t, anexos = [], [], []
+    nomes = [a[2] for a in anexos]
+    cortado = len(re.findall(rb'(?im)^content-disposition:\s*attachment', resto))
+    for n in re.findall(rb'(?i)filename="([^"\r\n=]{1,150})"', resto):
+        nomes.append(limpo(n.decode('utf-8', 'replace')))
+    texto = limpo('\n'.join(decodificar(p) for p in t))
+    if not texto.strip():
+        texto = texto_do_html(limpo('\n'.join(decodificar(p) for p in h)))
+    corrido = re.sub(r'\s+', ' ', texto).strip()
+    # a prévia para onde começa a mensagem citada
+    corte = re.search(r'(?s).{2,}?(?= Em .{8,160}? escreveu:| On .{8,160}? wrote:| ?-{4,} ?(Mensagem|Original|Forwarded))', corrido[:700])
+    r['previa'] = (corte.group(0) if corte else corrido)[:180]
+    r['anexos'] = max(len(anexos) + cortado, 0)
+    r['arquivos'] = nomes[:4]
+    mid = texto_cab(msg, 'message-id').strip()
+    pais = re.findall(r'<[^<>\s]+>', texto_cab(msg, 'references') + ' ' + texto_cab(msg, 'in-reply-to'))
+    conversa = pais[0] if pais else mid
+    if pais:  # quem respondeu sem dizer de onde a conversa veio herda a do anterior
+        achada = banco().execute('SELECT conversa FROM m WHERE caixa = ? AND mid IN (%s) LIMIT 1' % ','.join('?' * len(pais[-20:])), [caixa] + pais[-20:]).fetchone()
+        conversa = achada[0] if achada else conversa
+    quem = ' '.join('%s %s' % (p['nome'], p['email']) for p in [r['de']] + r['para'] + pessoas(msg, 'cc'))
+    busca = simples(' '.join([r['assunto'], quem, ' '.join(nomes), corrido[:8000]]))
+    # E-mail do Spam que tem cara de cliente: fala do que a Classul faz e não é disparo em massa
+    massa = any(msg.get(c) for c in ('list-unsubscribe', 'list-id', 'feedback-id', 'x-campaign', 'x-mailgun-sid')) or 'bulk' in str(msg.get('precedence') or '').lower()
+    olhar = simples(r['assunto'] + ' ' + corrido[:3000])
+    talvez = not massa and not AUTOMATICO.search(r['de']['email']) and bool(FORTES.search(olhar)) and len(set(TEMAS.findall(olhar))) >= 1
+    return (caixa, it[1], it[0], mid, conversa, r['anexos'], int(talvez), json.dumps(r, ensure_ascii=False), busca)
+
+
+def indexar(caixa, lista, prazo=0):
+    """Põe no índice o que falta. Devolve False se o prazo acabou antes."""
+    tem = {u for u, in banco().execute('SELECT uid FROM m WHERE caixa = ?', (caixa,))}
+    lote, inteiro = [], True
+    for it in lista:
+        if it[1] in tem:
+            continue
+        if prazo and time.time() > prazo:
+            inteiro = False
+            break
+        try:
+            lote.append(ficha(caixa, it))
+        except FileNotFoundError:
+            continue  # outro programa mexeu nela neste instante
+        except Exception:
+            lote.append((caixa, it[1], it[0], '', '', 0, 0, json.dumps({'uid': it[1], 'ordem': it[0], 'assunto': '', 'de': {'nome': '', 'email': ''}, 'para': [], 'data': None, 'previa': '', 'anexos': 0, 'arquivos': []}), ''))
+        if len(lote) >= 50:
+            gravar(lote)
+            lote = []
+    gravar(lote)
+    return inteiro
+
+
+def gravar(lote):
+    if lote:
+        db = banco()
+        db.execute('BEGIN IMMEDIATE')
+        db.executemany('INSERT OR REPLACE INTO m VALUES (?,?,?,?,?,?,?,?,?)', lote)
+        db.execute('COMMIT')
+
+
+def faxina(caixa, raiz):
+    """Uma vez por dia, tira do índice o que não existe mais na caixa."""
+    db = banco()
+    ultima = db.execute('SELECT em FROM faxina WHERE caixa = ?', (caixa,)).fetchone()
+    if ultima and ultima[0] > time.time() - 86400:
+        return
+    vivos = {it[1] for p in ['INBOX'] + nomes_pastas(raiz) for it in itens(dir_pasta(raiz, p))}
+    mortos = [(caixa, u) for u, in db.execute('SELECT uid FROM m WHERE caixa = ?', (caixa,)).fetchall() if u not in vivos]
+    db.executemany('DELETE FROM m WHERE caixa = ? AND uid = ?', mortos)
+    db.execute('INSERT OR REPLACE INTO faxina VALUES (?, ?)', (caixa, int(time.time())))
+
+
+def fichas(caixa, uids):
+    saida = {}
+    for i in range(0, len(uids), 400):
+        lote = uids[i:i + 400]
+        for u, r in banco().execute('SELECT uid, resumo FROM m WHERE caixa = ? AND uid IN (%s)' % ','.join('?' * len(lote)), [caixa] + lote):
+            saida[u] = json.loads(r)
+    return saida
+
+
+def pasta_do_papel(raiz, papel):
+    return next((p for p in nomes_pastas(raiz) if PAPEIS.get(p.lower()) == papel), None)
+
+
+def pastas_da_busca(raiz):
+    """Todas, menos Spam, Lixeira e Rascunhos."""
+    return ['INBOX'] + [p for p in nomes_pastas(raiz) if PAPEIS.get(p.lower()) not in ('spam', 'lixeira', 'rascunhos')]
+
+
+def talvez_clientes(caixa, raiz):
+    """Não lidas do Spam, dos últimos dias, com cara de cliente."""
+    p = pasta_do_papel(raiz, 'spam')
+    if not p:
+        return []
+    desde = time.time() - DIAS_TALVEZ * 86400
+    novas = [it for it in itens(dir_pasta(raiz, p)) if it[0] > desde]
+    indexar(caixa, novas, time.time() + 2)
+    sim = {u for u, in banco().execute('SELECT uid FROM m WHERE caixa = ? AND talvez = 1 AND ordem > ?', (caixa, int(desde)))}
+    return [it for it in novas if it[1] in sim]
+
+
+# ---------- Abrir ----------
+
+def conversa_de(caixa, raiz, uid, mid, pais):
+    """As outras mensagens da mesma conversa, inclusive as que nós enviamos."""
+    db = banco()
+    chaves = {c for c, in db.execute('SELECT conversa FROM m WHERE caixa = ? AND (uid = ? OR mid IN (%s))' % ','.join('?' * len(pais[-20:])), [caixa, uid] + pais[-20:]) if c}
+    if mid:
+        chaves |= {mid}
+    if not chaves:
+        return []
+    chaves = list(chaves)[:20]
+    uids = {u for u, in db.execute('SELECT uid FROM m WHERE caixa = ? AND conversa IN (%s) LIMIT 60' % ','.join('?' * len(chaves)), [caixa] + chaves)} - {uid}
+    if not uids:
+        return []
+    saida, f = [], fichas(caixa, list(uids))
+    for p in pastas_da_busca(raiz):
+        for it in itens(dir_pasta(raiz, p)):
+            if it[1] in f:
+                saida.append(dict(f.pop(it[1]), **situacao(it, caixa, p)))
+    return sorted(saida, key=lambda m: m['ordem'])
+
+
+def ler_varias(alvos):
+    """Várias de uma vez, sem marcar como lidas: a tela deixa pronto o que deve ser aberto."""
+    saida, soma = [], 0
+    for caixa, pasta, uid in alvos[:12]:
+        try:
+            it = achar(dir_pasta(dir_caixa(caixa), pasta), uid)
+            if os.path.getsize(it[2]) > 1536 * 1024:
+                continue
+            m = ler(caixa, pasta, uid, marcar_lida=False)
+        except Exception:
+            continue
+        soma += len(m['html']) + len(m['texto'])
+        if soma > 2 * 1024 * 1024:
+            break
+        saida.append(m)
+    return saida
+
+
 def ler(caixa, pasta, uid, com_dados=False, marcar_lida=True):
-    d = dir_pasta(dir_caixa(caixa), pasta)
+    raiz = dir_caixa(caixa)
+    d = dir_pasta(raiz, pasta)
     it = achar(d, uid)
     msg = abrir(it)
     h, t, embutidas, anexos = separar(msg)
@@ -322,66 +543,135 @@ def ler(caixa, pasta, uid, com_dados=False, marcar_lida=True):
         lista.append(a)
     if marcar_lida and 'S' not in it[3]:
         it = marcar(it, 'S')
-    r = resumo(it, msg)
+    r = dict(resumo(it, msg), **situacao(it, caixa, pasta))
+    mid, pais = texto_cab(msg, 'message-id').strip(), re.findall(r'<[^<>\s]+>', texto_cab(msg, 'references'))
     r.update({
-        'cc': pessoas(msg, 'cc'), 'responder_a': pessoas(msg, 'reply-to'), 'message_id': texto_cab(msg, 'message-id').strip(),
-        'referencias': re.findall(r'<[^<>\s]+>', texto_cab(msg, 'references')), 'html': html, 'texto': texto, 'anexos': lista,
+        'cc': pessoas(msg, 'cc'), 'responder_a': pessoas(msg, 'reply-to'), 'message_id': mid,
+        'referencias': pais, 'html': html, 'texto': texto, 'anexos': lista, 'conversa': [],
     })
+    if not com_dados:
+        try:
+            indexar(caixa, [it])
+            # respostas mandadas por outro programa também entram na conversa
+            enviados = pasta_do_papel(raiz, 'enviados')
+            recentes = itens(raiz) + (itens(dir_pasta(raiz, enviados)) if enviados else [])
+            indexar(caixa, recentes, time.time() + 1)
+            r['conversa'] = conversa_de(caixa, raiz, uid, mid, pais + re.findall(r'<[^<>\s]+>', texto_cab(msg, 'in-reply-to')))
+        except sqlite3.Error:
+            pass  # sem o índice a mensagem abre do mesmo jeito
     return r
 
 
-def contem(it, termo):
-    with open(it[2], 'rb') as f:
-        bruto = f.read()
-    if termo.encode('utf-8') in bruto.lower():
-        return True
-    try:
-        msg = message_from_bytes(bruto, policy=policy.default)
-        campos = [texto_cab(msg, 'subject')] + [p['nome'] + ' ' + p['email'] for c in ('from', 'to', 'cc') for p in pessoas(msg, c)]
-        if termo in ' '.join(campos).lower():
-            return True
-        h, t, _, _ = separar(msg)
-        return any(termo in decodificar(p).lower() for p in t + h)
-    except Exception:
-        return False
+def listar(caixa, pasta='INBOX', pular=0, busca='', filtro='', contar=None):
+    """`caixa` pode ser uma lista (todas juntas; a pasta vem pelo papel). Pasta '*': a caixa inteira.
+    O filtro 'talvez' olha sempre o Spam."""
+    ids = caixa if isinstance(caixa, list) else [caixa]
+    termos = simples(str(busca or ''))[:100].split()
+    prazo = time.time() + 20
+    todos, parcial = [], False
+    for c in ids:
+        raiz = dir_caixa(c)
+        if pasta == '*':
+            onde = pastas_da_busca(raiz)
+        elif filtro == 'talvez' or (len(ids) > 1 and pasta != 'INBOX'):
+            onde = [x for x in [pasta_do_papel(raiz, 'spam' if filtro == 'talvez' else pasta)] if x]
+        else:
+            onde = [pasta]
+        for p in onde:
+            lista = itens(dir_pasta(raiz, p))
+            if filtro == 'nao-lidas':
+                lista = [it for it in lista if 'S' not in it[3]]
+            elif filtro == 'estrela':
+                lista = [it for it in lista if 'F' in it[3]]
+            if termos or filtro in ('anexos', 'talvez'):
+                parcial = not indexar(c, lista, prazo) or parcial
+                regra, valores = 'caixa = ?', [c]
+                if filtro == 'anexos':
+                    regra += ' AND anexos > 0'
+                if filtro == 'talvez':
+                    regra += ' AND talvez = 1 AND ordem > ?'
+                    valores.append(int(time.time() - DIAS_TALVEZ * 86400))
+                for t in termos:
+                    regra += ' AND instr(busca, ?) > 0'
+                    valores.append(t)
+                sim = {u for u, in banco().execute('SELECT uid FROM m WHERE ' + regra, valores)}
+                lista = [it for it in lista if it[1] in sim]
+            todos += [(it, c, p) for it in lista]
+    if len(ids) > 1 or pasta == '*':
+        todos.sort(key=lambda x: (x[0][0], x[0][1]), reverse=True)
+    pagina = todos[int(pular):int(pular) + POR_PAGINA]
+    por_caixa = {}
+    for c in {x[1] for x in pagina}:
+        dela = [x[0] for x in pagina if x[1] == c]
+        indexar(c, dela)
+        por_caixa[c] = fichas(c, [it[1] for it in dela])
+    r = {
+        'total': len(todos), 'parcial': parcial,
+        'mensagens': [dict(por_caixa[c][it[1]], **situacao(it, c, p)) for it, c, p in pagina if it[1] in por_caixa[c]],
+    }
+    if len(ids) == 1:
+        r['pastas'] = pastas(dir_caixa(ids[0]))
+    if contar:
+        r['caixas'] = resumir(contar)
+    return r
 
 
-def listar(caixa, pasta, pular=0, busca=''):
-    raiz = dir_caixa(caixa)
-    todos = itens(dir_pasta(raiz, pasta))
-    termo = str(busca or '').strip().lower()[:100]
-    if termo:
-        fim = time.time() + 25
-        achados = []
-        for it in todos:
-            if time.time() > fim:
-                break
-            if contem(it, termo):
-                achados.append(it)
-        todos = achados
-    saida = []
-    for it in todos[int(pular):int(pular) + POR_PAGINA]:
-        try:
-            saida.append(resumo(it, cabecalho(it[2])))
-        except FileNotFoundError:
-            pass  # outro programa mexeu nela neste instante
-    return {'total': len(todos), 'mensagens': saida, 'pastas': pastas(raiz)}
+def resumir(caixas_):
+    """Quantas não lidas na Entrada de cada caixa e quantas do Spam parecem de cliente."""
+    saida = {}
+    for c in caixas_:
+        raiz = dir_caixa(c)
+        saida[c] = {'nao_lidas': nao_lidas(raiz), 'talvez': sum(1 for it in talvez_clientes(c, raiz) if 'S' not in it[3])}
+        faxina(c, raiz)
+    return saida
+
+
+def novos(caixas_, desde):
+    """Para o número no menu: não lidas que chegaram depois da última visita."""
+    n = 0
+    for c in caixas_:
+        n += sum(1 for it in itens(dir_caixa(c)) if it[0] > desde and 'S' not in it[3])
+    return {'novos': n}
+
+
+def contatos(caixas_):
+    """Quem já escreveu para nós ou recebeu e-mail nosso, do mais frequente ao menos."""
+    gente = {}
+    for c in caixas_:
+        raiz = dir_caixa(c)
+        for p in pastas_da_busca(raiz):
+            nossa = PAPEIS.get(p.lower()) == 'enviados'
+            for r in fichas(c, [it[1] for it in itens(dir_pasta(raiz, p))[:1500]]).values():
+                for x in r['para'] if nossa else [r['de']]:
+                    e = x['email'].lower()
+                    if e and not AUTOMATICO.search(e) and not e.endswith('@' + DOMINIO):
+                        g = gente.setdefault(e, {'email': e, 'nome': '', 'vezes': 0})
+                        g['nome'] = g['nome'] or x['nome']
+                        g['vezes'] += 3 if nossa else 1
+    return sorted(gente.values(), key=lambda g: -g['vezes'])[:600]
 
 
 # ---------- Ações ----------
 
-def agir(caixa, pasta, uids, acao):
+def agir(caixa, pasta, uids, acao, destino=None):
+    """`uids` '*' vale para a pasta inteira, só para marcar como lida."""
     raiz = dir_caixa(caixa)
     d = dir_pasta(raiz, pasta)
     marcas = {'lida': ('S', ''), 'nao-lida': ('', 'S'), 'estrela': ('F', ''), 'sem-estrela': ('', 'F')}
-    if acao not in marcas and acao not in ('entrada', 'lixeira', 'spam', 'arquivo'):
+    if acao not in marcas and acao not in ('entrada', 'lixeira', 'spam', 'arquivo', 'mover'):
         raise Erro('Ação desconhecida.')
-    alvos = [achar(d, u) for u in uids]
+    if uids == '*' and acao != 'lida':
+        raise Erro('Escolha as mensagens.')
+    todas = {it[1]: it for it in itens(d)}
+    alvos = list(todas.values()) if uids == '*' else [todas[u] for u in uids if u in todas]
+    if uids != '*' and len(alvos) < len(uids):
+        raise Erro('Esta mensagem não está mais nesta pasta.', 404)
     if acao in marcas:
         for it in alvos:
             marcar(it, *marcas[acao])
         return {'ok': True}
-    destino = pasta_de(raiz, acao)
+    if acao != 'mover':
+        destino = pasta_de(raiz, acao)
     if destino == pasta:
         raise Erro('A mensagem já está nesta pasta.')
     dd = dir_pasta(raiz, destino)
@@ -390,7 +680,7 @@ def agir(caixa, pasta, uids, acao):
         if os.path.exists(final):
             raise Erro('Já existe uma cópia desta mensagem na pasta de destino.', 409)
         os.rename(it[2], final)
-    return {'ok': True}
+    return {'ok': True, 'destino': destino}
 
 
 def guardar(raiz, pasta, bruto):
@@ -440,18 +730,27 @@ def anexo(caixa, pasta, uid, parte):
     raise Erro('Anexo não encontrado.', 404)
 
 
-FUNCOES = {'caixas': caixas, 'listar': listar, 'ler': ler, 'agir': agir, 'enviar': enviar, 'anexo': anexo}
+FUNCOES = {
+    'oi': lambda: True, 'caixas': caixas, 'listar': listar, 'ler': ler, 'ler_varias': ler_varias, 'agir': agir,
+    'enviar': enviar, 'anexo': anexo, 'novos': novos, 'contatos': contatos,
+}
 
 
-def principal():
+def atender(linha):
     saida = sys.stdout.buffer
     dados = b''
     try:
-        pedido = json.loads(sys.stdin.buffer.readline(64 * 1024 * 1024).decode('utf-8'))
+        pedido = json.loads(linha.decode('utf-8'))
         funcao = pedido.pop('funcao', '')
         if funcao not in FUNCOES:
             raise Erro('Função desconhecida.')
-        r = FUNCOES[funcao](**pedido)
+        try:
+            r = FUNCOES[funcao](**pedido)
+        except sqlite3.Error as e:
+            if funcao in ('enviar', 'agir'):
+                raise
+            sem_indice(e)
+            r = FUNCOES[funcao](**pedido)
         if isinstance(r, bytes):
             dados, r = r, {'bytes': len(r)}
         resposta = {'r': r}
@@ -464,6 +763,33 @@ def principal():
     saida.flush()
 
 
+def principal():
+    entrada = sys.stdin.buffer
+    while True:
+        signal.alarm(ESPERA)  # ninguém pediu nada: encerra
+        linha = entrada.readline(64 * 1024 * 1024)
+        signal.alarm(0)
+        if not linha.strip():
+            return
+        atender(linha)
+
+
+def indexar_tudo():
+    """Roda na instalação, para a primeira busca já sair rápida."""
+    os.nice(10)
+    for c in caixas():
+        raiz = dir_caixa(c)
+        n = 0
+        for p in ['INBOX'] + nomes_pastas(raiz):
+            lista = itens(dir_pasta(raiz, p))
+            indexar(c, lista)
+            n += len(lista)
+        print('%s: %d mensagens no índice' % (c, n), flush=True)
+
+
 if __name__ == '__main__':
     os.umask(0o077)
-    principal()
+    try:
+        indexar_tudo() if sys.argv[1:] == ['--indexar'] else principal()
+    except (BrokenPipeError, KeyboardInterrupt):
+        os._exit(0)

@@ -24,6 +24,16 @@ const GRUPOS = [
     [['C'], 'Pedir correção'],
     [['R'], 'Escrever a resposta'],
     [[CMD, 'Enter'], 'Enviar o que escreveu']
+  ]],
+  ['E-mails', [
+    [['J', 'K'], 'Próximo e anterior'],
+    [['R', 'A'], 'Responder; A responde a todos'],
+    [['F'], 'Encaminhar'],
+    [['E'], 'Arquivar'],
+    [['Delete'], 'Mover para a Lixeira'],
+    [['U'], 'Marcar como não lido'],
+    [['S', 'X'], 'Pôr estrela; X escolhe vários'],
+    [['C', '/'], 'Escrever; / busca']
   ]]
 ];
 
@@ -41,12 +51,12 @@ export default function Atalhos({ onFechar }) {
   }, [onFechar]);
   return createPortal(
     <div className="fixed inset-0 z-50 bg-brand-950/60 flex items-center justify-center p-4" onMouseDown={(e) => e.target === e.currentTarget && onFechar()}>
-      <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Atalhos do teclado" className="w-full max-w-4xl max-h-[90dvh] overflow-y-auto bg-white rounded-[1.75rem] shadow-2xl p-6 sm:p-7 !outline-none animate-fade-up">
+      <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Atalhos do teclado" className="w-full max-w-5xl max-h-[90dvh] overflow-y-auto bg-white rounded-[1.75rem] shadow-2xl p-6 sm:p-7 !outline-none animate-fade-up">
         <div className="flex items-center">
           <h2 className="mr-auto text-[22px] text-brand-950">Atalhos do teclado</h2>
           <button onClick={onFechar} aria-label="Fechar" className="btn-icone -mr-2.5"><X size={19} /></button>
         </div>
-        <div className="mt-5 grid gap-x-8 gap-y-6 md:grid-cols-3">
+        <div className="mt-5 grid gap-x-8 gap-y-6 md:grid-cols-2 lg:grid-cols-4">
           {GRUPOS.map(([nome, lista]) => (
             <section key={nome}>
               <h3 className="text-sm font-bold text-brand-950">{nome}</h3>

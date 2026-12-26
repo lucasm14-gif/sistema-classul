@@ -8,7 +8,8 @@ const OrderModal = lazy(() => import('./OrderModal'));
 
 // A janela do pedido fora do quadro (Hoje, Lista, Atendimento). `pedido` pode ser só o
 // resumo com id: o resto é buscado. Sem `pedido`, abre um novo (`modelo` já preenche).
-export default function PedidoEmJanela({ pedido, modelo, onFechar, onMudou, onAuthError }) {
+// `onCriado(pedido)` avisa quem abriu que um pedido novo foi salvo.
+export default function PedidoEmJanela({ pedido, modelo, onFechar, onMudou, onCriado, onAuthError }) {
   const completo = !pedido || pedido.created_at !== undefined;
   const [ordem, setOrdem] = useState(completo ? pedido : null);
   const [pronto, setPronto] = useState(completo);
@@ -55,7 +56,10 @@ export default function PedidoEmJanela({ pedido, modelo, onFechar, onMudou, onAu
           onFechar();
           mudou();
         }}
-        onSaved={(o, novo) => terminar(`Pedido ${o.order_number} ${novo ? 'criado' : 'atualizado'}.`, 'success')}
+        onSaved={(o, novo) => {
+          terminar(`Pedido ${o.order_number} ${novo ? 'criado' : 'atualizado'}.`, 'success');
+          if (novo) onCriado?.(o);
+        }}
         onMoved={(r) => {
           avisarMovido(r);
           mudou();

@@ -50,7 +50,7 @@ fs.mkdirSync(saiu);
 const sendmail = path.join(tmp, 'sendmail');
 fs.writeFileSync(sendmail, `#!/bin/bash\ncase "$*" in *naoexiste*) echo "550 sem usuario"; exit 1;; esac\nn=$(ls "${saiu}" | grep -c "eml$" | tr -d ' ')\ncat > "${saiu}/$n.eml"\necho "$*" > "${saiu}/$n.eml.args"\n`, { mode: 0o755 });
 const ponte = (pedido) => new Promise((r) => {
-  const p = spawn('python3', ['-I', new URL('./tools/email/ponte.py', import.meta.url).pathname, base, sendmail]);
+  const p = spawn('python3', ['-I', new URL('./tools/email/ponte.py', import.meta.url).pathname, base, sendmail, path.join(tmp, 'indice.db')]);
   const o = [];
   p.stdout.on('data', (d) => o.push(d));
   p.stderr.pipe(process.stderr);
@@ -165,6 +165,76 @@ confere('arquiva criando a pasta que falta', arq.s === 200, arq);
 confere('ação desconhecida é recusada', (await api('POST', `/${id}/acoes`, { pasta: 'INBOX', uids: [uid], acao: 'apagar' })).s === 400);
 confere('nenhuma mensagem some do disco', fs.readdirSync(base, { recursive: true }).filter((n) => /1790\d+\.M/.test(n)).length === 46);
 
+// lista: prévia, filtros, todas as caixas, conversa
+const lista = async (caixaId, extra = '') => (await api('GET', `/${caixaId}/mensagens?${extra}`)).d;
+const entrada = await lista(id, 'pasta=INBOX');
+confere('prévia do texto na lista', entrada.mensagens.find((x) => x.assunto === 'Pedido 33')?.previa === 'Mensagem 33', entrada.mensagens[1]);
+confere('prévia de e-mail em HTML vem sem as marcas', entrada.mensagens[0].previa === 'Olá, 10 placas <inox>', entrada.mensagens[0]);
+confere('nome do anexo na lista', entrada.mensagens[0].arquivos?.join() === 'pedido.pdf', entrada.mensagens[0]);
+confere('filtro com anexo', (await lista(id, 'pasta=INBOX&filtro=anexos')).mensagens.map((x) => x.uid).join() === uid);
+await api('POST', `/${id}/acoes`, { pasta: 'INBOX', uids: [uid], acao: 'estrela' });
+confere('filtro de estrela', (await lista(id, 'pasta=INBOX&filtro=estrela')).mensagens.map((x) => x.uid).join() === uid);
+const naoLidas = await lista(id, 'pasta=INBOX&filtro=nao-lidas');
+confere('filtro de não lidas', naoLidas.total === entrada.pastas[0].nao_lidas && naoLidas.mensagens.every((x) => !x.lida), naoLidas.total);
+confere('busca sem acento e por palavras soltas', (await lista(id, `pasta=INBOX&busca=${encodeURIComponent('conceicao orcamento')}`)).total === 1);
+confere('busca pelo nome do anexo', (await lista(id, 'pasta=INBOX&busca=pedido.pdf')).total === 1);
+confere('busca na caixa inteira acha o que foi enviado', (await lista(id, `pasta=*&busca=${encodeURIComponent('Segue o orçamento')}`)).mensagens.some((x) => x.pasta === 'Sent'));
+await api('PUT', '/contas/contato', { nome: 'Classul', oculta: false });
+fs.writeFileSync(path.join(base, 'contato', 'new', '1799000000.Mc.x'), simples(900).raw);
+const todas = await lista('todas', 'pasta=INBOX&contar=1');
+confere('todas as entradas juntas, a mais nova primeiro', todas.total === 46 && todas.mensagens[0].caixa === 'contato' && todas.mensagens[1].caixa === 'vendas', todas.mensagens?.[0] || todas);
+confere('não lidas de cada caixa', todas.caixas?.contato.nao_lidas === 1 && todas.caixas.vendas.nao_lidas === entrada.pastas[0].nao_lidas, todas.caixas);
+const resposta = m(['From: Joao <joao@exemplo.com>', 'To: vendas@classul.com.br', 'Subject: Re: Placas', 'Message-ID: <volta@exemplo.com>', 'In-Reply-To: <rica@exemplo.com>', 'Date: Wed, 23 Dec 2026 09:00:00 -0300', '', 'Pode fazer.', '', 'Em ter., 22 de dez. de 2026 às 10:00, Classul Vendas <vendas@classul.com.br> escreveu:', '> Segue o orçamento']);
+fs.writeFileSync(path.join(base, 'vendas', 'new', '1798000000.Mv.x'), resposta.raw);
+const volta = (await api('GET', `/${id}/mensagens/1798000000.Mv.x?pasta=INBOX`)).d;
+confere('conversa junta o que chegou e o que saiu', volta.conversa?.some((x) => x.uid === uid) && volta.conversa.some((x) => x.pasta === 'Sent') && volta.conversa.length === 2, volta.conversa?.map((x) => [x.pasta, x.assunto]) || volta);
+confere('prévia para antes da citação', (await lista(id, 'pasta=INBOX')).mensagens[0].previa === 'Pode fazer.', (await lista(id, 'pasta=INBOX')).mensagens[0]);
+
+// deixar pronto não é ler
+const alvo = naoLidas.mensagens[0];
+const prontas = (await api('POST', '/previas', { alvos: [{ caixa: id, pasta: 'INBOX', uid: alvo.uid }, { caixa: id, pasta: 'INBOX', uid: '1.nada' }, { caixa: 'outra', pasta: 'INBOX', uid: alvo.uid }] })).d;
+confere('prévias vêm sem marcar como lidas', prontas.length === 1 && prontas[0].uid === alvo.uid && (prontas[0].html || prontas[0].texto) && !(await lista(id, 'pasta=INBOX')).mensagens.find((x) => x.uid === alvo.uid).lida, prontas);
+
+// desfazer: volta para a pasta de onde saiu
+const mexeu = (await api('POST', `/${id}/acoes`, { pasta: 'INBOX', uids: [alvo.uid], acao: 'arquivo' })).d;
+confere('arquivar diz para onde foi', mexeu.destino && mexeu.destino !== 'INBOX', mexeu);
+await api('POST', `/${id}/acoes`, { pasta: mexeu.destino, uids: [alvo.uid], acao: 'mover', destino: 'INBOX' });
+confere('desfazer devolve à pasta de origem, ainda não lida', (await lista(id, 'pasta=INBOX')).mensagens.find((x) => x.uid === alvo.uid)?.lida === false);
+confere('mover sem destino é recusado', (await api('POST', `/${id}/acoes`, { pasta: 'INBOX', uids: [alvo.uid], acao: 'mover' })).s === 400);
+confere('mover para fora das pastas é recusado', (await api('POST', `/${id}/acoes`, { pasta: 'INBOX', uids: [alvo.uid], acao: 'mover', destino: '../contato' })).s === 404);
+confere('a pasta inteira só aceita marcar como lida', (await api('POST', `/${id}/acoes`, { pasta: 'INBOX', uids: '*', acao: 'lixeira' })).s === 400);
+
+// Spam com cara de cliente
+const noSpam = (nome, linhas) => fs.writeFileSync(path.join(base, 'vendas', '.spam', 'new', `${Math.floor(Date.now() / 1000) - 60}.${nome}.x`), linhas.join('\r\n'));
+noSpam('Mcli', ['From: Ana Prado <ana@escola.com.br>', 'To: vendas@classul.com.br', 'Subject: Placa de homenagem', 'Message-ID: <ana@x>', '', 'Gostaria de um orçamento de placa em aço inox para uma professora.']);
+noSpam('Mlista', ['From: Ofertas <oferta@loja.com>', 'To: vendas@classul.com.br', 'Subject: Placa solar em oferta', 'List-Unsubscribe: <mailto:x@loja.com>', '', 'Placas com desconto. Peça um orçamento.']);
+noSpam('Mgolpe', ['From: Banco <aviso@banco.com>', 'To: vendas@classul.com.br', 'Subject: Sua conta', '', 'Clique aqui.']);
+const talvez = await lista(id, 'pasta=spam&filtro=talvez&contar=1');
+confere('aponta no Spam só o que parece cliente', talvez.total === 1 && talvez.mensagens[0].de.email === 'ana@escola.com.br' && talvez.caixas.vendas.talvez === 1, talvez.mensagens?.map((x) => x.assunto) || talvez);
+
+const talvezTodas = await lista('todas', 'pasta=INBOX&filtro=talvez');
+confere('o mesmo filtro em todas as caixas, mesmo na que não tem Spam', talvezTodas.total === 1 && talvezTodas.mensagens[0].papel === 'spam', talvezTodas);
+const saidas = await lista('todas', 'pasta=enviados');
+confere('todos os enviados juntos', saidas.total > 0 && saidas.mensagens.every((x) => x.papel === 'enviados' && x.pasta === 'Sent'), saidas);
+
+// número do menu, contatos e quem é o remetente
+confere('novos desde a última visita', (await api('GET', '/novos?desde=1798500000')).d.novos === 1 && (await api('GET', '/novos?desde=1799000000')).d.novos === 0);
+await q("INSERT INTO clients (name, phone) VALUES ('Joana Prado Lima', '5551999990000')");
+await q("INSERT INTO orders (customer_name, phone, description, status) VALUES ('Joana Prado Lima', '5551999990000', 'Placa', 'novo')");
+const ct = (await api('GET', '/contatos')).d;
+confere('contatos vêm de quem escreveu e de quem recebeu', ['compras@exemplo.com', 'joao@exemplo.com'].every((e) => ct.some((x) => x.email === e)) && !ct.some((x) => x.email.endsWith('@classul.com.br')), ct.slice?.(0, 5));
+const quem = (await api('GET', `/pessoa?email=joana@exemplo.com&nome=${encodeURIComponent('Joana Prado Lima')}`)).d;
+confere('reconhece o cliente pelo nome completo', quem?.telefone === '5551999990000' && quem.pedidos.length === 1, quem);
+confere('nome solto não vira cliente', (await api('GET', '/pessoa?email=outra@exemplo.com&nome=Joana')).d === null);
+
+// a pasta inteira de uma vez, e o índice estragado não derruba a leitura
+await api('POST', `/${id}/acoes`, { pasta: 'INBOX', uids: '*', acao: 'lida' });
+confere('marca a pasta inteira como lida', (await lista(id, 'pasta=INBOX')).pastas[0].nao_lidas === 0);
+const antes = (await lista(id, 'pasta=INBOX')).total;
+['', '-wal', '-shm'].forEach((x) => fs.rmSync(path.join(tmp, `indice.db${x}`), { force: true }));
+fs.writeFileSync(path.join(tmp, 'indice.db'), 'isto não é um banco'.repeat(400));
+confere('índice estragado se refaz sozinho', (await lista(id, 'pasta=INBOX')).total === antes && (await lista(id, 'pasta=INBOX&busca=conceicao')).total === 1);
+
 // a mesma ponte por SSH de verdade, num servidor local
 const daCasa = ssh2.utils.generateKeyPairSync('ed25519');
 let liberada = true;
@@ -177,6 +247,7 @@ const sshd = new ssh2.Server({ hostKeys: [daCasa.private] }, (c) => {
   }));
 });
 await new Promise((r) => sshd.listen(0, '127.0.0.1', r));
+const naEntrada = antes; // o que a leitura por SSH tem que achar
 const tentar = async (casa) => {
   emails._setHospedagemParaTestes({ host: '127.0.0.1', port: sshd.address().port, chave: casa });
   return (await api('GET', `/${id}/mensagens?pasta=INBOX`)).d;
@@ -187,11 +258,55 @@ lib.ok = (await tentar(certa)).total;
 lib.trocado = (await tentar('outra')).error;
 liberada = false;
 lib.negado = (await tentar(certa)).error;
-confere('SSH: conecta com a chave do sistema e lê a caixa', lib.ok === 45, lib);
+confere('SSH: conecta com a chave do sistema e lê a caixa', lib.ok === naEntrada, lib);
 confere('SSH: recusa servidor com outra identidade', /não respondeu/.test(lib.trocado || ''), lib);
 confere('SSH: chave não liberada explica o motivo', /não liberou a chave/.test(lib.negado || ''), lib);
 
+// conexão aberta: a ponte fica de pé e atende vários pedidos
+const viva = { conexoes: [], programas: 0, mudas: new Set(), cairApos: '' };
+const servidorVivo = new ssh2.Server({ hostKeys: [daCasa.private] }, (c) => {
+  viva.conexoes.push(c);
+  c.on('error', () => {});
+  c.on('authentication', (a) => (a.method === 'publickey' && a.key.data.toString('base64') === chave.split(' ')[1] ? a.accept() : a.reject()));
+  c.on('session', (aceita) => aceita().on('exec', (sim) => {
+    const canal = sim();
+    viva.programas++;
+    const p = spawn('python3', ['-I', new URL('./tools/email/ponte.py', import.meta.url).pathname, base, sendmail, path.join(tmp, 'indice.db')]);
+    canal.on('data', (d) => {
+      if (viva.mudas.has(c)) return;
+      p.stdin.write(d);
+    });
+    p.stdout.on('data', (d) => (viva.cairApos ? c.end() : canal.write(d)));
+    canal.on('close', () => p.stdin.end());
+    p.on('close', () => { canal.exit(0); canal.end(); });
+  }));
+});
+await new Promise((r) => servidorVivo.listen(0, '127.0.0.1', r));
+await emails._setHospedagemParaTestes({ host: '127.0.0.1', port: servidorVivo.address().port, chave: certa });
+const total = async () => (await lista(id, 'pasta=INBOX')).total;
+for (let i = 0; i < 5; i++) await total();
+confere('cinco leituras usam uma conexão e um programa só', viva.conexoes.length === 1 && viva.programas === 1, [viva.conexoes.length, viva.programas]);
+const juntas = await Promise.all(Array.from({ length: 8 }, total));
+confere('oito ao mesmo tempo, sem misturar respostas', juntas.every((t) => t === naEntrada) && viva.conexoes.length === 1, [juntas, viva.conexoes.length]);
+const anexoVivo = await api('GET', `/${id}/mensagens/${uid}/anexo?pasta=INBOX&parte=${msg.anexos[0].parte}`);
+confere('arquivo pela conexão aberta, e a leitura seguinte continua certa', anexoVivo.d === '%PDF-teste' && (await total()) === naEntrada, anexoVivo.d);
+confere('erro da ponte não derruba a conexão', (await api('GET', `/${id}/mensagens?pasta=Nada`)).s === 404 && (await total()) === naEntrada && viva.conexoes.length === 1);
+viva.conexoes.at(-1).end();
+confere('conexão que caiu é refeita sozinha', (await total()) === naEntrada && viva.conexoes.length === 2, viva.conexoes.length);
+viva.mudas.add(viva.conexoes.at(-1));
+const relogio = Date.now;
+Date.now = () => relogio() + 60e3;
+const t0 = relogio();
+const depois = await Promise.all([total(), total()]);
+confere('conexão congelada é trocada em até 3 segundos', depois.every((t) => t === naEntrada) && viva.conexoes.length === 3 && relogio() - t0 < 3000, [depois, viva.conexoes.length, relogio() - t0]);
+Date.now = relogio;
+const jaSairam = fs.readdirSync(saiu).filter((n) => n.endsWith('.eml')).length;
+viva.cairApos = 'sim';
+const cortado = await api('POST', `/${id}/enviar`, { para: 'uma@exemplo.com', assunto: 'Uma vez', texto: 'a' });
+viva.cairApos = '';
+confere('envio que perde a resposta não sai duas vezes', cortado.s === 502 && fs.readdirSync(saiu).filter((n) => n.endsWith('.eml')).length === jaSairam + 1, cortado);
+
 console.log(`\n${ok} ok, ${falhas} falha(s)`);
-srv.close(); sshd.close();
+srv.close(); sshd.close(); servidorVivo.close();
 fs.rmSync(tmp, { recursive: true });
 process.exit(falhas ? 1 : 0);

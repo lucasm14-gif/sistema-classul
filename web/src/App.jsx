@@ -8,6 +8,7 @@ import PilulaMenu from './components/PilulaMenu';
 import { ToastProvider } from './components/Toast';
 import { getToken, getUser, clearToken, sairDoSistema, AuthError } from './api';
 import { PainelProvider, usePainel } from './painel';
+import { useNovosEmails, useVigiaDeEmails } from './correio';
 import { irPara, useRota } from './rota';
 import { isDark, toggleTheme } from './theme';
 import { useCelular } from './useCelular';
@@ -104,8 +105,10 @@ function Relogio() {
 // Quantos itens esperam alguém naquela tela. Em Pedidos, só os atrasados.
 function useAvisos() {
   const { painel } = usePainel();
-  if (!painel) return {};
+  const emails = { n: useNovosEmails(), texto: 'novos' };
+  if (!painel) return { emails };
   return {
+    emails,
     atendimento: { n: painel.fila.length, texto: 'esperando resposta', urgente: painel.fila.some((i) => i.tipo === 'pergunta') },
     board: { n: painel.pedidos.atrasados, texto: 'atrasados' }
   };
@@ -163,6 +166,7 @@ export default function App() {
   const [idealOpen, setIdealOpen] = useState(false);
   const celular = useCelular();
   const [dark, setDark] = useState(() => isDark());
+  useVigiaDeEmails(authed && tab !== 'emails');
 
   const handleAuthError = useCallback((err) => {
     if (err instanceof AuthError) {

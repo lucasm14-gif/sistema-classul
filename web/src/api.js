@@ -13,6 +13,9 @@ export function clearToken() {
   localStorage.removeItem(TOKEN_KEY);
   // quem entrar depois não herda Finanças, Notas e Ideal já destravados
   [NFE_TOKEN_KEY, FINANCE_TOKEN_KEY, IDEAL_TOKEN_KEY].forEach((k) => sessionStorage.removeItem(k));
+  // nem os e-mails que ficaram guardados neste aparelho
+  window.dispatchEvent(new Event('classul-saiu'));
+  window.indexedDB?.deleteDatabase('classul-emails');
 }
 
 // Entrou com nome + PIN (sessão) ou com a senha geral?
@@ -414,7 +417,12 @@ const qs = (o) => new URLSearchParams(o).toString();
 export const emailsApi = {
   contas: () => request('/api/emails/contas'),
   editar: (id, dados) => request(`/api/emails/contas/${encodeURIComponent(id)}`, { method: 'PUT', body: json(dados) }),
-  listar: (id, { pasta, pular = 0, busca = '' }) => request(`/api/emails/${id}/mensagens?${qs({ pasta, pular, busca })}`),
+  listar: (id, { pasta, pular = 0, busca = '', filtro = '', contar = '' }) => request(`/api/emails/${id}/mensagens?${qs({ pasta, pular, busca, filtro, contar })}`),
+  novos: (desde) => request(`/api/emails/novos?${qs({ desde })}`),
+  previas: (alvos) => request('/api/emails/previas', { method: 'POST', body: json({ alvos }) }),
+  contatos: () => request('/api/emails/contatos'),
+  pessoa: (email, nome) => request(`/api/emails/pessoa?${qs({ email, nome })}`),
+  guardarPessoa: (orderId, email) => request('/api/emails/pessoa', { method: 'POST', body: json({ order_id: orderId, email }) }),
   ler: (id, pasta, uid) => request(`/api/emails/${id}/mensagens/${encodeURIComponent(uid)}?${qs({ pasta })}`),
   agir: (id, dados) => request(`/api/emails/${id}/acoes`, { method: 'POST', body: json(dados) }),
   enviar: (id, dados) => request(`/api/emails/${id}/enviar`, { method: 'POST', body: json(dados) }),

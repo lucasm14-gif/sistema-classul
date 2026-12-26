@@ -1,31 +1,39 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import {
-  Archive, ArrowLeft, Download, FileText, Folder, Forward, Image as ImageIcon, Inbox, LoaderCircle, Mail, MailOpen,
-  Paperclip, PenLine, RefreshCw, Reply, ReplyAll, Search, Send, Settings2, ShieldAlert, Star, Trash2, X
+  Archive, Check, ChevronDown, CircleHelp, FileText, Folder, Inbox, Layers2, Mail, MailOpen, Paperclip, PenLine, RefreshCw, Reply, Search,
+  Send, Settings2, ShieldAlert, Star, Trash2, X
 } from 'lucide-react';
-import { emailsApi, entrouComPin } from '../api';
+import { emailsApi } from '../api';
 import { confirmar } from '../confirmar';
-import { useToast } from './Toast';
+import { irPara, useRota } from '../rota';
+import { Segmento, Vazio } from '../ui';
 import { usePolling } from '../usePolling';
-
-const input = 'campo';
-const rotulo = 'rotulo';
-const primario =
-  'inline-flex items-center justify-center gap-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-extrabold px-5 py-2.5 rounded-full transition-colors disabled:opacity-60';
-const redondo =
-  'w-10 h-10 shrink-0 inline-flex items-center justify-center rounded-full text-slate-500 hover:text-brand-950 hover:bg-black/[0.03] transition-colors disabled:opacity-40';
-const cartao = 'bg-white border border-black/5 shadow-sm md:rounded-3xl overflow-hidden';
+import { useTelaEstreita } from '../useCelular';
+import {
+  acordar, adiantar, chaveMsg, enderecoDe, esquecerPessoa, guardado, guardar, lerEndereco, marcarVisto, mudar, nomeDe, pegarReaberto, rascunho, ultimaCaixa, useCorreio
+} from '../correio';
+import { useToast } from './Toast';
+import EmailCaixas from './EmailCaixas';
+import EmailEscrever from './EmailEscrever';
+import EmailLeitura, { MenuEmail, guardarNoPedido, modeloDoPedido } from './EmailLeitura';
+import PedidoEmJanela from './PedidoEmJanela';
 
 const ICONES = { entrada: Inbox, enviados: Send, rascunhos: FileText, spam: ShieldAlert, lixeira: Trash2, arquivo: Archive };
-const LIMITE = 3 * 1024 * 1024;
-const RASCUNHO = 'classul_email_rascunho';
+const FILTROS = [
+  { id: '', label: 'Tudo' },
+  { id: 'nao-lidas', label: 'Não lidos' },
+  { id: 'estrela', label: 'Estrela' },
+  { id: 'anexos', label: 'Anexo' }
+];
+const FEITO = {
+  arquivo: ['Arquivado.', 'arquivados.'],
+  lixeira: ['Na Lixeira.', 'na Lixeira.'],
+  spam: ['Movido para o Spam.', 'movidos para o Spam.'],
+  entrada: ['De volta à Entrada.', 'de volta à Entrada.']
+};
+const MARCA = { lida: { lida: true }, 'nao-lida': { lida: false }, estrela: { estrela: true }, 'sem-estrela': { estrela: false } };
 
-const nome = (p) => p?.nome || p?.email || 'Sem remetente';
-const completo = (p) => (p.nome ? `${p.nome} <${p.email}>` : p.email);
-const tamanho = (n) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1).replace('.', ',')} MB`);
-
-function dataCurta(v) {
+function horaOuDia(v) {
   if (!v) return '';
   const d = new Date(v);
   const hoje = new Date();
@@ -34,725 +42,659 @@ function dataCurta(v) {
   return d.toLocaleDateString('pt-BR');
 }
 
-// ---------- Corpo da mensagem ----------
-// E-mail é conteúdo de estranhos: abre num quadro isolado, sem scripts e sem formulários.
-// No Spam, as imagens da internet só abrem com um clique: elas avisam ao remetente que o
-// endereço existe. Fora dele abrem sozinhas, menos os pontinhos de 1 pixel de rastreio.
-const semRastreio = (html) =>
-  html.replace(/<img\b[^>]*>/gi, (t) => (/\bwidth\s*=\s*["']?[01](?:px)?["'\s/>]/i.test(t) && /\bheight\s*=\s*["']?[01](?:px)?["'\s/>]/i.test(t) ? '' : t));
-
-function Corpo({ msg, spam }) {
-  const [imagens, setImagens] = useState(!spam);
-  const [altura, setAltura] = useState(200);
-  const ref = useRef(null);
-  const temExternas = /(?:src|background)\s*=\s*["']?\s*(?:https?:)?\/\/|url\(\s*["']?(?:https?:)?\/\//i.test(msg.html);
-
-  const doc = useMemo(() => {
-    const csp = `default-src 'none'; style-src 'unsafe-inline'; img-src data:${imagens ? ' https: http:' : ''}`;
-    return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="referrer" content="no-referrer"><base target="_blank"><style>html{overflow-x:auto;overflow-y:hidden}body{margin:0;padding:4px 2px 12px;font:14px/1.55 -apple-system,'Segoe UI',Arial,sans-serif;color:#1b1b1b;background:#fff;overflow-wrap:anywhere}img{max-width:100%;height:auto}blockquote{margin:0 0 0 8px;padding-left:12px;border-left:2px solid #ddd}</style></head><body>${semRastreio(msg.html)}</body></html>`;
-  }, [msg.html, imagens]);
-
-  useEffect(() => {
-    if (!msg.html) return undefined;
-    let obs;
-    const quadro = ref.current;
-    const medir = () => {
-      const corpo = quadro?.contentDocument?.body;
-      if (corpo) setAltura(Math.min(20000, Math.max(60, corpo.scrollHeight + 20)));
-    };
-    const pronto = () => {
-      medir();
-      obs?.disconnect();
-      obs = new ResizeObserver(medir);
-      if (quadro.contentDocument?.body) obs.observe(quadro.contentDocument.body);
-    };
-    quadro.addEventListener('load', pronto);
-    pronto();
-    return () => {
-      quadro.removeEventListener('load', pronto);
-      obs?.disconnect();
-    };
-  }, [doc, msg.html]);
-
-  if (!msg.html) {
-    return <p className="whitespace-pre-wrap text-sm leading-relaxed text-brand-950 [overflow-wrap:anywhere]">{msg.texto || 'Mensagem sem texto.'}</p>;
-  }
-  return (
-    <>
-      {temExternas && !imagens && (
-        <button onClick={() => setImagens(true)} className="mb-3 inline-flex items-center gap-2 rounded-full bg-black/[0.03] px-4 py-2 text-xs font-bold text-slate-600 hover:text-brand-950 transition-colors">
-          <ImageIcon size={14} /> Mostrar imagens da internet
-        </button>
-      )}
-      <div className="rounded-2xl px-3 py-2" style={{ background: '#fff' }}>
-        <iframe
-          ref={ref}
-          title="Conteúdo do e-mail"
-          srcDoc={doc}
-          sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
-          className="block w-full border-0"
-          style={{ height: altura }}
-        />
-      </div>
-    </>
-  );
+// "Hoje", "Ontem", "Esta semana" e depois o mês.
+function grupoDe(ordem) {
+  const d = new Date(ordem * 1000);
+  const hoje = new Date();
+  const dias = Math.round((new Date(hoje).setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 864e5);
+  if (dias <= 0) return 'Hoje';
+  if (dias === 1) return 'Ontem';
+  if (dias < 7) return 'Últimos 7 dias';
+  const mes = d.toLocaleDateString('pt-BR', { month: 'long', ...(d.getFullYear() === hoje.getFullYear() ? {} : { year: 'numeric' }) });
+  return mes.charAt(0).toUpperCase() + mes.slice(1);
 }
-
-// ---------- Escrever ----------
-
-const lerBase64 = (arquivo) =>
-  new Promise((ok, falha) => {
-    const r = new FileReader();
-    r.onload = () => ok(String(r.result).split(',')[1] || '');
-    r.onerror = () => falha(new Error(`Não consegui ler ${arquivo.name}.`));
-    r.readAsDataURL(arquivo);
-  });
-
-function Escrever({ inicio, contas, onFechar, onEnviado, onAuthError }) {
-  const [f, setF] = useState(inicio);
-  const [copias, setCopias] = useState(Boolean(inicio.cc || inicio.cco));
-  const [anexos, setAnexos] = useState([]);
-  const [enviando, setEnviando] = useState(false);
-  const [erro, setErro] = useState('');
-  const arquivoRef = useRef(null);
-  const set = (k) => (e) => setF((v) => ({ ...v, [k]: e.target.value }));
-
-  // O texto fica salvo neste aparelho até o envio: fechar sem querer não perde nada.
-  useEffect(() => {
-    if (f.texto.trim()) localStorage.setItem(RASCUNHO, JSON.stringify(f));
-  }, [f]);
-
-  const fechar = async () => {
-    if (enviando) return;
-    if (anexos.length && !(await confirmar('Fechar este e-mail?\n\nO texto fica salvo, mas os anexos precisam ser escolhidos de novo.', { acao: 'Fechar' }))) return;
-    onFechar();
-  };
-
-  const juntar = (lista) => {
-    const todos = [...anexos, ...lista];
-    if (todos.reduce((s, a) => s + a.size, 0) > LIMITE) {
-      setErro('Os anexos passam de 3 MB. Para arquivos maiores, mande um link do Drive.');
-      return;
-    }
-    setErro('');
-    setAnexos(todos);
-  };
-
-  const enviar = async (e) => {
-    e.preventDefault();
-    if (enviando) return;
-    setEnviando(true);
-    setErro('');
-    try {
-      const prontos = await Promise.all(anexos.map(async (a) => ({ nome: a.name, tipo: a.type, base64: await lerBase64(a) })));
-      const r = await emailsApi.enviar(f.conta, { para: f.para, cc: f.cc, cco: f.cco, assunto: f.assunto, texto: f.texto, origem: f.origem, anexos: prontos });
-      localStorage.removeItem(RASCUNHO);
-      onEnviado(r.aviso, f);
-    } catch (err) {
-      if (!onAuthError(err)) setErro(err.message);
-      setEnviando(false);
-    }
-  };
-
-  const conta = contas.find((c) => c.id === f.conta);
-  const linha = 'flex items-center gap-3 border-b border-black/5 px-5 sm:px-6';
-  const campo = 'flex-1 min-w-0 !bg-transparent py-3 text-sm font-medium text-brand-950 outline-none';
-  return createPortal(
-    <div className="fixed inset-0 bg-brand-950/60 backdrop-blur-sm z-40 flex items-end sm:items-center justify-center sm:p-4">
-      <form
-        onSubmit={enviar}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') fechar();
-          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) enviar(e);
-        }}
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={(e) => {
-          e.preventDefault();
-          juntar([...e.dataTransfer.files]);
-        }}
-        role="dialog"
-        aria-modal="true"
-        aria-label={f.titulo}
-        className="bg-white rounded-t-[1.75rem] sm:rounded-[1.75rem] shadow-2xl w-full max-w-2xl h-[94dvh] sm:h-[min(700px,92dvh)] flex flex-col overflow-hidden animate-fade-up"
-      >
-        <div className="pl-5 sm:pl-6 pr-3 py-3 flex items-center justify-between border-b border-black/5">
-          <h2 className="text-base font-extrabold tracking-tight text-brand-950">{f.titulo}</h2>
-          <button type="button" onClick={fechar} aria-label="Fechar" className={redondo}><X size={18} /></button>
-        </div>
-        <div className={linha}>
-          <label htmlFor="em-de" className="w-14 text-xs font-bold text-slate-400">De</label>
-          {f.origem || contas.length === 1 ? (
-            <span className={`${campo} truncate`}>{conta?.endereco}</span>
-          ) : (
-            <select id="em-de" value={f.conta} onChange={set('conta')} className={campo}>
-              {contas.map((c) => <option key={c.id} value={c.id}>{c.endereco}</option>)}
-            </select>
-          )}
-        </div>
-        <div className={linha}>
-          <label htmlFor="em-para" className="w-14 text-xs font-bold text-slate-400">Para</label>
-          <input id="em-para" value={f.para} onChange={set('para')} autoFocus={!f.para} autoCapitalize="none" autoComplete="off" placeholder="separe vários com vírgula" className={campo} />
-          {!copias && <button type="button" onClick={() => setCopias(true)} className="py-2 text-xs font-bold text-slate-400 hover:text-brand-950">Cc/Cco</button>}
-        </div>
-        {copias && [['cc', 'Cc'], ['cco', 'Cco']].map(([k, r]) => (
-          <div key={k} className={linha}>
-            <label htmlFor={`em-${k}`} className="w-14 text-xs font-bold text-slate-400">{r}</label>
-            <input id={`em-${k}`} value={f[k]} onChange={set(k)} autoCapitalize="none" autoComplete="off" className={campo} />
-          </div>
-        ))}
-        <div className={linha}>
-          <label htmlFor="em-assunto" className="w-14 text-xs font-bold text-slate-400">Assunto</label>
-          <input id="em-assunto" value={f.assunto} onChange={set('assunto')} className={campo} />
-        </div>
-        <textarea value={f.texto} onChange={set('texto')} autoFocus={Boolean(f.para)} aria-label="Mensagem" placeholder="Escreva a mensagem" className="flex-1 min-h-0 resize-none !bg-transparent px-5 sm:px-6 py-4 text-sm leading-relaxed text-brand-950 outline-none" />
-        {conta?.assinatura && (
-          <div aria-label="Assinatura" className="mx-5 sm:mx-6 mb-2 flex items-center gap-4 border-t border-black/5 pt-3 max-h-40 overflow-y-auto">
-            <img src="/logo.png" alt="" className="w-20 h-12 object-cover shrink-0" />
-            <p className="whitespace-pre-line text-[11px] leading-snug text-slate-500">{conta.assinatura}</p>
-          </div>
-        )}
-        {f.origem && (
-          <p className="px-5 sm:px-6 pb-2 text-xs text-slate-400">
-            {f.origem.modo === 'encaminhar' ? 'A mensagem original e os anexos vão' : 'A mensagem original vai'} junto no envio.
-          </p>
-        )}
-        {anexos.length > 0 && (
-          <div className="px-5 sm:px-6 pb-3 flex flex-wrap gap-2">
-            {anexos.map((a, i) => (
-              <span key={`${a.name}${i}`} className="inline-flex items-center gap-2 max-w-full rounded-full bg-black/[0.03] pl-3.5 pr-1 text-xs font-bold text-brand-950">
-                <span className="truncate">{a.name}</span>
-                <span className="font-medium text-slate-400 whitespace-nowrap">{tamanho(a.size)}</span>
-                <button type="button" onClick={() => setAnexos((v) => v.filter((_, j) => j !== i))} aria-label={`Tirar ${a.name}`} className="p-2 text-slate-400 hover:text-flame-600"><X size={13} /></button>
-              </span>
-            ))}
-          </div>
-        )}
-        {erro && <p role="alert" className="mx-5 sm:mx-6 mb-3 rounded-xl bg-flame-50 px-4 py-2.5 text-xs font-bold text-flame-600">{erro}</p>}
-        <div className="px-4 sm:px-6 py-3 flex items-center gap-2 border-t border-black/5">
-          <button type="button" onClick={() => arquivoRef.current.click()} aria-label="Anexar arquivo" title="Anexar arquivo (até 3 MB)" className={redondo}><Paperclip size={18} /></button>
-          <input
-            ref={arquivoRef}
-            type="file"
-            multiple
-            hidden
-            onChange={(e) => {
-              juntar([...e.target.files]);
-              e.target.value = '';
-            }}
-          />
-          <button type="submit" disabled={enviando} className={`${primario} ml-auto min-w-28`}>
-            {enviando ? <LoaderCircle size={16} className="animate-spin" /> : <Send size={15} />} {enviando ? 'Enviando' : 'Enviar'}
-          </button>
-        </div>
-      </form>
-    </div>,
-    document.body
-  );
-}
-
-// ---------- Caixas ----------
-// As caixas da hospedagem aparecem sozinhas; aqui só se muda nome, assinatura e se aparece.
-function Contas({ contas, onMudou, onFechar, onAuthError }) {
-  const [f, setF] = useState(null);
-  const [senha, setSenha] = useState('');
-  const [erro, setErro] = useState('');
-  const [salvando, setSalvando] = useState(false);
-  const toast = useToast();
-  const pedeSenha = entrouComPin();
-
-  const salvar = async (e) => {
-    e.preventDefault();
-    setSalvando(true);
-    setErro('');
-    try {
-      await emailsApi.editar(f.id, { nome: f.nome, assinatura: f.assinatura, oculta: f.oculta, senha });
-      toast('Caixa atualizada.', 'success');
-      setF(null);
-      await onMudou();
-    } catch (err) {
-      if (!onAuthError(err)) setErro(err.message);
-    } finally {
-      setSalvando(false);
-    }
-  };
-
-  return (
-    <div className="max-w-lg mx-auto w-full px-5 py-6">
-      <div className="flex items-center gap-2 mb-1">
-        <button onClick={onFechar} aria-label="Voltar para os e-mails" className={`${redondo} -ml-2`}><ArrowLeft size={18} /></button>
-        <h2 className="text-lg font-extrabold tracking-tight text-brand-950">Caixas de e-mail</h2>
-      </div>
-      <p className="mb-5 text-sm text-slate-500">
-        As caixas da hospedagem aparecem aqui sozinhas. Todos que entram no sistema leem e respondem pelas que estão à mostra.
-      </p>
-      {contas.map((c) => (f?.id === c.id ? (
-        <form key={c.id} onSubmit={salvar} className="mb-2 rounded-2xl border border-black/5 bg-white p-5 space-y-4 animate-fade-up">
-          <p className="text-sm font-extrabold text-brand-950">{c.endereco}</p>
-          <div>
-            <label htmlFor="ct-nome" className={rotulo}>Nome que o cliente vê</label>
-            <input id="ct-nome" value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} maxLength={80} className={input} />
-          </div>
-          <div>
-            <label htmlFor="ct-ass" className={rotulo}>Assinatura</label>
-            <textarea id="ct-ass" value={f.assinatura} onChange={(e) => setF({ ...f, assinatura: e.target.value })} rows={7} maxLength={1000} className={`${input} resize-y`} />
-            <p className="mt-1.5 text-xs text-slate-400">Vai no fim de todo e-mail, com a logo ao lado. Em branco, volta a assinatura padrão.</p>
-          </div>
-          <label className="flex items-center gap-2.5 text-sm font-medium text-brand-950">
-            <input type="checkbox" checked={!f.oculta} onChange={(e) => setF({ ...f, oculta: !e.target.checked })} /> Mostrar esta caixa no sistema
-          </label>
-          {pedeSenha && (
-            <div>
-              <label htmlFor="ct-geral" className={rotulo}>Senha geral do sistema</label>
-              <input id="ct-geral" type="password" value={senha} onChange={(e) => setSenha(e.target.value)} required autoComplete="off" className={input} />
-            </div>
-          )}
-          {erro && <p role="alert" className="rounded-xl bg-flame-50 px-4 py-2.5 text-xs font-bold text-flame-600">{erro}</p>}
-          <div className="flex items-center gap-3">
-            <button type="submit" disabled={salvando} className={primario}>{salvando && <LoaderCircle size={15} className="animate-spin" />} Salvar</button>
-            <button type="button" onClick={() => setF(null)} className="py-2 text-sm font-bold text-slate-500">Cancelar</button>
-          </div>
-        </form>
-      ) : (
-        <button key={c.id} onClick={() => { setF(c); setErro(''); }} className="w-full mb-2 flex items-center gap-3 rounded-2xl border border-black/5 bg-white px-4 py-3 text-left hover:bg-black/[0.03] transition-colors">
-          <Mail size={17} className="text-slate-400 shrink-0" />
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm font-bold text-brand-950">{c.endereco}</span>
-            <span className="block truncate text-xs text-slate-400">{c.oculta ? 'Escondida do sistema' : `Assina como ${c.nome}`}</span>
-          </span>
-          <span className="text-xs font-bold text-slate-500">Editar</span>
-        </button>
-      )))}
-    </div>
-  );
-}
-
-// ---------- Tela ----------
 
 const Esqueleto = () => (
-  <div role="status" aria-label="Carregando" className="p-4 space-y-5 animate-pulse">
+  <div role="status" aria-label="Carregando" className="p-4 space-y-6 animate-pulse">
     {[70, 45, 60, 80, 50, 65].map((w, i) => (
-      <div key={i} className="space-y-2">
-        <div className="h-3 rounded-full bg-black/5" style={{ width: `${w / 1.6}%` }} />
-        <div className="h-3 rounded-full bg-black/5" style={{ width: `${w}%` }} />
+      <div key={i} className="flex gap-3">
+        <div className="w-9 h-9 rounded-full bg-black/5 shrink-0" />
+        <div className="flex-1 space-y-2 pt-1">
+          <div className="h-3 rounded-full bg-black/5" style={{ width: `${w / 1.6}%` }} />
+          <div className="h-3 rounded-full bg-black/5" style={{ width: `${w}%` }} />
+        </div>
       </div>
     ))}
   </div>
 );
 
+// ---------- Caixas e pastas ----------
+
+function Lugares({ contas, atual, onIr, onCaixas }) {
+  const mapa = guardado('caixas')?.mapa || {};
+  const soma = (campo) => contas.reduce((s, c) => s + (mapa[c.id]?.[campo] || 0), 0);
+  const varias = contas.length > 1;
+  const talvez = soma('talvez');
+  const item = ({ caixa, pasta = 'INBOX', nome, Icone, n, ambar, recuo }) => {
+    const ativo = atual.caixa === caixa && atual.pasta === pasta;
+    return (
+      <button key={`${caixa}~${pasta}`} onClick={() => onIr({ caixa, pasta })} aria-current={ativo ? 'page' : undefined} className={`correio-lugar ${recuo ? 'pl-3' : ''}`}>
+        <Icone size={16} strokeWidth={1.7} className="shrink-0" />
+        <span className="truncate">{nome}</span>
+        {n > 0 && <span className={ambar ? 'selo ambar ml-auto' : 'ml-auto text-xs tabular-nums'}>{n}</span>}
+      </button>
+    );
+  };
+  return (
+    <nav aria-label="Caixas e pastas" className="grid gap-0.5">
+      {varias && item({ caixa: 'todas', nome: 'Todas as entradas', Icone: Layers2, n: soma('nao_lidas') })}
+      {varias && item({ caixa: 'todas', pasta: 'enviados', nome: 'Todos os enviados', Icone: Send })}
+      {(talvez > 0 || atual.pasta === 'talvez') && item({ caixa: 'todas', pasta: 'talvez', nome: 'Podem ser clientes', Icone: CircleHelp, n: talvez, ambar: true })}
+      {varias && <p className="menu-rotulo !px-3">Caixas</p>}
+      {contas.map((c) => {
+        const aberta = atual.caixa === c.id;
+        const pastas = guardado(`pastas|${c.id}`)?.lista;
+        return (
+          <React.Fragment key={c.id}>
+            {varias && (
+              <button onClick={() => onIr({ caixa: c.id })} title={c.endereco} aria-expanded={aberta} className={`correio-lugar ${aberta ? '!text-brand-950' : ''}`}>
+                <span className="truncate">{c.id}</span>
+                {!aberta && mapa[c.id]?.nao_lidas > 0 && <span className="ml-auto text-xs tabular-nums">{mapa[c.id].nao_lidas}</span>}
+                <ChevronDown size={14} className={`shrink-0 transition-transform ${aberta ? 'ml-auto' : `-rotate-90 ${mapa[c.id]?.nao_lidas > 0 ? '' : 'ml-auto'}`}`} />
+              </button>
+            )}
+            {(aberta || !varias) && (pastas || [{ caminho: 'INBOX', papel: 'entrada', nome: 'Entrada', nao_lidas: 0 }]).map((p) =>
+              item({ caixa: c.id, pasta: p.caminho, nome: p.nome, Icone: ICONES[p.papel] || Folder, n: p.papel === 'entrada' || !p.papel ? p.nao_lidas : 0, recuo: varias })
+            )}
+          </React.Fragment>
+        );
+      })}
+      <button onClick={onCaixas} className="correio-lugar mt-3"><Settings2 size={16} strokeWidth={1.7} className="shrink-0" /> Nome e assinatura</button>
+    </nav>
+  );
+}
+
+// ---------- Linha da lista ----------
+
+const Linha = React.memo(function Linha({ m, aberta, marcada, marcando, mostraCaixa, temRascunho, onAbrir, onMarcar, onAgir, onMenu, onPassar }) {
+  const enviada = m.papel === 'enviados' || m.papel === 'rascunhos';
+  const quem = enviada ? `Para ${m.para.map(nomeDe).join(', ') || 'ninguém'}` : nomeDe(m.de);
+  const noSpam = m.papel === 'spam' || m.papel === 'lixeira' || m.papel === 'arquivo';
+  const parar = (acao) => (e) => {
+    e.stopPropagation();
+    onAgir([m], acao);
+  };
+  return (
+    <li data-email={chaveMsg(m)} onContextMenu={(e) => onMenu(e, m)} onPointerEnter={() => onPassar(m)} onPointerLeave={() => onPassar(null)} className={`correio-linha group ${aberta ? 'aberta' : ''} ${marcada ? 'marcada' : ''}`}>
+      <label className="correio-marcar" title="Escolher">
+        <input type="checkbox" className="marca" checked={marcada} onChange={() => {}} onClick={(e) => onMarcar(m, e.shiftKey)} aria-label={`Escolher o e-mail de ${quem}`} />
+        <span aria-hidden="true" className="correio-letra">{(enviada ? nomeDe(m.para[0]) : quem).charAt(0).toUpperCase()}</span>
+      </label>
+      <button onClick={() => (marcando ? onMarcar(m, false) : onAbrir(m))} aria-current={aberta ? 'true' : undefined} className="min-w-0 flex-1 py-3 pr-4 text-left">
+        <span className="flex items-baseline gap-2">
+          {!m.lida && <span className="shrink-0 self-center w-1.5 h-1.5 rounded-full bg-brand-950"><span className="sr-only">Não lido</span></span>}
+          <span className={`truncate text-[13px] text-brand-950 ${m.lida ? '' : 'font-semibold'}`}>{quem}</span>
+          <span className={`ml-auto shrink-0 text-xs tabular-nums ${m.lida ? 'text-slate-500' : 'text-brand-950'}`}>{horaOuDia(m.data)}</span>
+        </span>
+        <span className="mt-0.5 flex items-center gap-1.5 text-[13px]">
+          <span className={`truncate ${m.lida ? 'text-slate-600' : 'font-medium text-brand-950'}`}>{m.assunto || '(sem assunto)'}</span>
+          <span className="ml-auto shrink-0 flex items-center gap-1.5 text-slate-500">
+            {m.estrela && <Star size={12} fill="currentColor" aria-label="Com estrela" />}
+            {m.respondida && <Reply size={13} aria-label="Respondido" />}
+          </span>
+        </span>
+        {(m.previa || mostraCaixa) && (
+          <span className="mt-0.5 flex items-baseline gap-3 text-xs text-slate-500">
+            <span className="truncate">{m.previa}</span>
+            {mostraCaixa && <span className="ml-auto shrink-0 text-[11px]">{m.caixa}</span>}
+          </span>
+        )}
+        {(temRascunho || m.anexos > 0) && (
+          <span className="mt-1.5 flex items-center gap-1.5 overflow-hidden">
+            {temRascunho && <span className="selo ambar">Rascunho</span>}
+            {m.anexos > 0 && (
+              <span className="selo min-w-0"><Paperclip size={11} className="shrink-0" /><span className="truncate">{m.arquivos?.[0] || 'Anexo'}</span>{m.anexos > 1 ? ` +${m.anexos - 1}` : ''}</span>
+            )}
+          </span>
+        )}
+      </button>
+      <span className="correio-rapidas">
+        {noSpam
+          ? <button onClick={parar('entrada')} aria-label="Mover para a Entrada" title="Mover para a Entrada" className="btn-icone"><Inbox size={16} strokeWidth={1.7} /></button>
+          : <button onClick={parar('arquivo')} aria-label="Arquivar" title="Arquivar" className="btn-icone"><Archive size={16} strokeWidth={1.7} /></button>}
+        {m.papel !== 'lixeira' && <button onClick={parar('lixeira')} aria-label="Mover para a Lixeira" title="Mover para a Lixeira" className="btn-icone"><Trash2 size={16} strokeWidth={1.7} /></button>}
+        <button onClick={parar(m.lida ? 'nao-lida' : 'lida')} aria-label={m.lida ? 'Marcar como não lido' : 'Marcar como lido'} title={m.lida ? 'Marcar como não lido' : 'Marcar como lido'} className="btn-icone">{m.lida ? <Mail size={16} strokeWidth={1.7} /> : <MailOpen size={16} strokeWidth={1.7} />}</button>
+      </span>
+    </li>
+  );
+});
+
+// ---------- Tela ----------
+
 export default function Emails({ onAuthError }) {
-  const [todas, setTodas] = useState(null); // inclui as escondidas
-  const contas = useMemo(() => todas?.filter((c) => !c.oculta), [todas]);
-  const [contaId, setContaId] = useState(null);
-  const [pastas, setPastas] = useState([]);
-  const [pasta, setPasta] = useState('INBOX');
+  const versao = useCorreio();
+  const { sub, item } = useRota();
+  const estreita = useTelaEstreita();
+  const toast = useToast();
+  const [filtro, setFiltro] = useState('');
   const [digitado, setDigitado] = useState('');
   const [busca, setBusca] = useState('');
-  const [lista, setLista] = useState(null); // { total, mensagens }
-  const [mais, setMais] = useState(false);
-  const [atualizando, setAtualizando] = useState(false);
+  const [soAqui, setSoAqui] = useState(false);
   const [erro, setErro] = useState('');
-  const [aberta, setAberta] = useState(null); // uid
-  const [msg, setMsg] = useState(null);
-  const [erroMsg, setErroMsg] = useState('');
+  const [atualizando, setAtualizando] = useState(false);
+  const [mais, setMais] = useState(false);
+  const [escolhidas, setEscolhidas] = useState(() => new Map());
   const [compondo, setCompondo] = useState(null);
-  const [verContas, setVerContas] = useState(false);
-  const [baixando, setBaixando] = useState('');
-  const toast = useToast();
+  const [pedido, setPedido] = useState(null); // props da janela do pedido
+  const [verLugares, setVerLugares] = useState(false);
+  const [menu, setMenu] = useState(null); // { m, ponto } | { lista: true, ponto }
+  const comandos = useRef({});
+  const buscaRef = useRef(null);
 
-  // Mensagens e listas já vistas aparecem na hora ao voltar para elas.
-  const lidas = useRef(new Map());
-  const listas = useRef(new Map());
-  const chave = `${contaId}|${pasta}|${busca}`;
+  const todasContas = guardado('contas')?.lista;
+  const contas = useMemo(() => todasContas?.filter((c) => !c.oculta) || [], [todasContas]);
+  const verCaixas = sub === '~caixas';
+  const lugar = useMemo(() => {
+    const e = lerEndereco(sub, item);
+    const vale = e.caixa === 'todas' || contas.some((c) => c.id === e.caixa);
+    return vale ? e : { caixa: contas.length > 1 ? 'todas' : contas[0]?.id || '', pasta: 'INBOX', aberta: null };
+  }, [sub, item, contas]);
+  const { caixa, pasta, aberta } = lugar;
+  const talvez = pasta === 'talvez';
+  const noInicio = pasta === 'INBOX' && !soAqui;
+  const consulta = useMemo(
+    () => ({ pasta: talvez ? 'INBOX' : busca && noInicio ? '*' : pasta, filtro: talvez ? 'talvez' : filtro, busca }),
+    [talvez, busca, noInicio, pasta, filtro]
+  );
+  const chave = `lista|${caixa}|${consulta.pasta}|${consulta.filtro}|${busca}`;
   const chaveAtual = useRef(chave);
   chaveAtual.current = chave;
-  const abertaAtual = useRef(null);
+  const lista = guardado(chave);
 
-  const falhou = useCallback((err) => !onAuthError(err) && err.message, [onAuthError]);
+  const falhou = useCallback((err) => !onAuthError(err) && toast(err.message, 'error'), [onAuthError, toast]);
 
+  // ---- carregar ----
   const carregarContas = useCallback(async () => {
     setErro('');
     try {
       const r = await emailsApi.contas();
-      const visiveis = r.contas.filter((c) => !c.oculta);
-      setTodas(r.contas);
-      setContaId((atual) => (visiveis.some((c) => c.id === atual) ? atual : visiveis[0]?.id ?? null));
+      guardar('contas', { lista: r.contas });
     } catch (err) {
-      setErro(falhou(err) || '');
+      if (!onAuthError(err) && !guardado('contas')) setErro(err.message);
     }
-  }, [falhou]);
+  }, [onAuthError]);
   useEffect(() => {
+    acordar(); // o que ficou da última vez aparece enquanto o novo não chega
     carregarContas();
   }, [carregarContas]);
 
-  const fecharMsg = useCallback(() => {
-    abertaAtual.current = null;
-    setAberta(null);
-    setMsg(null);
-    setErroMsg('');
-  }, []);
-
-  const ir = (novaConta, novaPasta) => {
-    setContaId(novaConta);
-    setPasta(novaPasta);
-    setBusca('');
-    setDigitado('');
-    setVerContas(false);
-    fecharMsg();
-    if (novaConta !== contaId) setPastas([]);
-  };
-
-  // Trocou de caixa, pasta ou busca: mostra o que já tinha e busca o novo.
-  useEffect(() => {
-    setLista(listas.current.get(chave) || null);
-    setErro('');
-  }, [chave]);
-
-  useEffect(() => {
-    const t = setTimeout(() => setBusca(digitado.trim()), 450);
-    return () => clearTimeout(t);
-  }, [digitado]);
-
+  const saindo = useRef(new Map()); // mensagem → pasta de onde está saindo: a leitura seguinte não a traz de volta
+  const pedidos = useRef(0);
   const carregar = useCallback(async ({ silent } = {}) => {
-    if (!contaId) return;
+    if (!caixa || verCaixas) return;
+    const vez = ++pedidos.current;
     if (!silent) setAtualizando(true);
     try {
-      const r = await emailsApi.listar(contaId, { pasta, busca });
-      if (chaveAtual.current !== chave) return;
-      setLista((antes) => {
-        // mantém as páginas mais antigas já abertas com "Carregar mais"
-        const novas = new Set(r.mensagens.map((m) => m.uid));
-        const menor = r.mensagens.at(-1)?.ordem ?? 0;
-        const antigas = r.total > r.mensagens.length ? (antes?.mensagens || []).filter((m) => m.ordem <= menor && !novas.has(m.uid)) : [];
-        const nova = { total: r.total, mensagens: [...r.mensagens, ...antigas] };
-        listas.current.set(chave, nova);
-        return nova;
-      });
-      setPastas(r.pastas);
-      setErro('');
+      const r = await emailsApi.listar(caixa, { ...consulta, contar: 1 });
+      if (vez !== pedidos.current && chaveAtual.current === chave) return; // chegou depois de uma mais nova
+      const chegaram = r.mensagens.filter((m) => saindo.current.get(chaveMsg(m)) !== m.pasta);
+      const novas = new Set(chegaram.map(chaveMsg));
+      const menor = r.mensagens.at(-1)?.ordem ?? 0;
+      // mantém as páginas antigas já abertas e, em "Não lidos", as que acabaram de ser lidas
+      const antigas = (guardado(chave)?.mensagens || []).filter(
+        (m) => !novas.has(chaveMsg(m)) && ((r.total > r.mensagens.length && m.ordem <= menor) || (silent && consulta.filtro === 'nao-lidas' && m.lida))
+      );
+      guardar(chave, { total: r.total, parcial: r.parcial, mensagens: [...chegaram, ...antigas].sort((a, b) => b.ordem - a.ordem) }, { noAparelho: !busca && !filtro });
+      if (r.pastas) guardar(`pastas|${caixa}`, { lista: r.pastas });
+      if (r.caixas) guardar('caixas', { mapa: r.caixas });
+      if (chaveAtual.current === chave) setErro('');
+      marcarVisto();
     } catch (err) {
-      if (chaveAtual.current === chave) setErro(falhou(err) || '');
+      if (chaveAtual.current === chave && !onAuthError(err)) setErro(err.message);
     } finally {
-      if (chaveAtual.current === chave) setAtualizando(false);
+      if (vez === pedidos.current) setAtualizando(false);
     }
-  }, [contaId, pasta, busca, chave, falhou]);
+  }, [caixa, consulta, chave, verCaixas, busca, filtro, onAuthError]);
   usePolling(carregar, 60000);
+  const recarregar = useRef(carregar);
+  recarregar.current = carregar;
 
-  const carregarMais = async () => {
+  // busca em caixa ainda não lida: continua sozinha de onde parou
+  useEffect(() => {
+    if (!lista?.parcial) return undefined;
+    const t = setTimeout(() => carregar({ silent: true }), 600);
+    return () => clearTimeout(t);
+  }, [lista, carregar]);
+
+  useEffect(() => {
+    const f = () => recarregar.current({ silent: true });
+    window.addEventListener('classul-email-enviado', f);
+    return () => window.removeEventListener('classul-email-enviado', f);
+  }, []);
+
+  const carregarMais = useCallback(async () => {
     setMais(true);
     try {
-      const r = await emailsApi.listar(contaId, { pasta, busca, pular: lista.mensagens.length });
-      if (chaveAtual.current !== chave) return;
-      setLista((antes) => {
-        const tem = new Set(antes.mensagens.map((m) => m.uid));
-        const nova = { total: r.total, mensagens: [...antes.mensagens, ...r.mensagens.filter((m) => !tem.has(m.uid))] };
-        listas.current.set(chave, nova);
-        return nova;
-      });
+      const antes = guardado(chave);
+      const r = await emailsApi.listar(caixa, { ...consulta, pular: antes.mensagens.length });
+      const agora = guardado(chave);
+      const tem = new Set(agora.mensagens.map(chaveMsg));
+      guardar(chave, { ...agora, total: r.total, mensagens: [...agora.mensagens, ...r.mensagens.filter((m) => !tem.has(chaveMsg(m)))] }, { noAparelho: false });
     } catch (err) {
-      const m = falhou(err);
-      if (m) toast(m, 'error');
+      falhou(err);
     } finally {
       setMais(false);
     }
+  }, [caixa, consulta, chave, falhou]);
+  const temMais = lista && !lista.parcial && lista.mensagens.length > 0 && lista.mensagens.length < lista.total;
+  const fim = useRef(null);
+  useEffect(() => {
+    if (!temMais || mais || !fim.current) return undefined;
+    const o = new IntersectionObserver(([e]) => e.isIntersecting && carregarMais(), { rootMargin: '300px' });
+    o.observe(fim.current);
+    return () => o.disconnect();
+  }, [temMais, mais, carregarMais]);
+
+  // deixa prontas as primeiras da lista e a que o mouse está apontando
+  const primeira = lista?.mensagens[0] && chaveMsg(lista.mensagens[0]);
+  useEffect(() => {
+    if (!primeira) return undefined;
+    const t = setTimeout(() => adiantar((guardado(chave)?.mensagens || []).slice(0, 8)), 500);
+    return () => clearTimeout(t);
+  }, [chave, primeira]);
+  const passando = useRef();
+  const onPassar = useCallback((m) => {
+    clearTimeout(passando.current);
+    if (m) passando.current = setTimeout(() => adiantar([m]), 90);
+  }, []);
+
+  useEffect(() => {
+    const t = setTimeout(() => setBusca(digitado.trim()), 280);
+    return () => clearTimeout(t);
+  }, [digitado]);
+
+  // ---- andar ----
+  const ir = useCallback((novo) => {
+    setFiltro('');
+    setBusca('');
+    setDigitado('');
+    setSoAqui(false);
+    setVerLugares(false);
+    setErro('');
+    setEscolhidas(new Map());
+    irPara(enderecoDe(novo));
+  }, []);
+  const aqui = useRef(lugar);
+  aqui.current = lugar;
+  const abrir = useCallback((m) => irPara(enderecoDe(aqui.current, m), { trocar: Boolean(aqui.current.aberta) }), []);
+  const fechar = useCallback(() => irPara(enderecoDe(aqui.current), { trocar: true }), []);
+
+  const mensagens = lista?.mensagens || [];
+  const indice = aberta ? mensagens.findIndex((m) => chaveMsg(m) === chaveMsg(aberta)) : -1;
+  const andar = (passo) => {
+    const m = mensagens[indice < 0 ? 0 : indice + passo];
+    if (m) abrir(m);
+  };
+  useEffect(() => {
+    if (indice < 0) return;
+    document.querySelector(`[data-email="${CSS.escape(chaveMsg(mensagens[indice]))}"]`)?.scrollIntoView({ block: 'nearest' });
+    adiantar(mensagens.slice(indice + 1, indice + 4));
+  }, [aberta && chaveMsg(aberta)]);
+
+  // ---- agir ----
+  const contar = (m, d) => {
+    const c = guardado('caixas');
+    if (m.pasta === 'INBOX' && c?.mapa[m.caixa]) {
+      const n = c.mapa[m.caixa];
+      guardar('caixas', { mapa: { ...c.mapa, [m.caixa]: { ...n, nao_lidas: Math.max(0, n.nao_lidas + d) } } });
+    }
+    const p = guardado(`pastas|${m.caixa}`);
+    if (p) guardar(`pastas|${m.caixa}`, { lista: p.lista.map((x) => (x.caminho === m.pasta ? { ...x, nao_lidas: Math.max(0, x.nao_lidas + d) } : x)) });
   };
 
-  const mudarNaLista = (uid, novo) =>
-    setLista((l) => {
-      if (!l) return l;
-      const nova = novo
-        ? { ...l, mensagens: l.mensagens.map((m) => (m.uid === uid ? { ...m, ...novo } : m)) }
-        : { total: l.total - 1, mensagens: l.mensagens.filter((m) => m.uid !== uid) };
-      listas.current.set(chave, nova);
+  const agir = async (ms, acao) => {
+    const grupos = Object.values(ms.reduce((g, m) => {
+      const k = `${m.caixa}|${m.pasta}`;
+      (g[k] ??= { caixa: m.caixa, pasta: m.pasta, uids: [] }).uids.push(m.uid);
+      return g;
+    }, {}));
+    const chaves = ms.map(chaveMsg);
+    const move = Boolean(FEITO[acao]);
+    // a tela muda na hora; o servidor confirma em seguida
+    if (move) {
+      ms.forEach((m) => saindo.current.set(chaveMsg(m), m.pasta));
+      if (aberta && chaves.includes(chaveMsg(aberta))) {
+        const resta = mensagens.filter((m) => !chaves.includes(chaveMsg(m)));
+        const proxima = resta[Math.min(indice, resta.length - 1)];
+        if (!estreita && indice >= 0 && proxima) abrir(proxima);
+        else fechar();
+      }
+    } else if (acao === 'nao-lida' && aberta && chaves.includes(chaveMsg(aberta))) fechar();
+    ms.forEach((m) => {
+      if (!m.lida && (move || acao === 'lida')) contar(m, -1);
+      if (m.lida && acao === 'nao-lida') contar(m, 1);
+    });
+    mudar(chaves, MARCA[acao] || null);
+    setEscolhidas(new Map());
+    const soltar = () => chaves.forEach((k) => saindo.current.delete(k));
+    try {
+      const rs = await Promise.all(grupos.map((g) => emailsApi.agir(g.caixa, { pasta: g.pasta, uids: g.uids, acao })));
+      if (!move) return;
+      setTimeout(soltar, 3000);
+      toast(ms.length === 1 ? FEITO[acao][0] : `${ms.length} e-mails ${FEITO[acao][1]}`, 'success', 8000, {
+        rotulo: 'Desfazer',
+        fazer: async () => {
+          soltar();
+          try {
+            await Promise.all(grupos.map((g, i) => emailsApi.agir(g.caixa, { pasta: rs[i].destino, uids: g.uids, acao: 'mover', destino: g.pasta })));
+          } catch (err) {
+            falhou(err);
+          }
+          recarregar.current({ silent: true });
+        }
+      });
+    } catch (err) {
+      soltar();
+      falhou(err);
+      recarregar.current({ silent: true });
+    }
+  };
+  const agirRef = useRef(agir);
+  agirRef.current = agir;
+  const onAgir = useCallback((ms, acao) => agirRef.current(ms, acao), []);
+
+  const tudoLido = async () => {
+    const quais = caixa === 'todas' ? contas.map((c) => c.id) : [caixa];
+    if (!(await confirmar('Marcar todos como lidos?\n\nVale para todos os e-mails desta pasta, também os que não aparecem na tela.', { acao: 'Marcar como lidos' }))) return;
+    try {
+      await Promise.all(quais.map((c) => emailsApi.agir(c, { pasta, uids: '*', acao: 'lida' })));
+      mudar(mensagens.map(chaveMsg), { lida: true });
+      carregar({ silent: true });
+    } catch (err) {
+      falhou(err);
+    }
+  };
+
+  const ultima = useRef(null);
+  const marcar = useCallback((m, ate) => {
+    const k = chaveMsg(m);
+    const visiveis = guardado(chaveAtual.current)?.mensagens || [];
+    const de = visiveis.findIndex((x) => chaveMsg(x) === ultima.current);
+    const para = visiveis.findIndex((x) => chaveMsg(x) === k);
+    ultima.current = k;
+    setEscolhidas((antes) => {
+      const nova = new Map(antes);
+      if (ate && de >= 0) visiveis.slice(Math.min(de, para), Math.max(de, para) + 1).forEach((x) => nova.set(chaveMsg(x), x));
+      else if (nova.has(k)) nova.delete(k);
+      else nova.set(k, m);
       return nova;
     });
-  const contarNaoLidas = (n) => setPastas((ps) => ps.map((p) => (p.caminho === pasta ? { ...p, nao_lidas: Math.max(0, p.nao_lidas + n) } : p)));
+  }, []);
+  const marcadas = mensagens.filter((m) => escolhidas.has(chaveMsg(m)));
 
-  const abrir = async (m) => {
-    const k = `${contaId}|${pasta}|${m.uid}`;
-    abertaAtual.current = k;
-    setAberta(m.uid);
-    setErroMsg('');
-    setMsg(lidas.current.get(k) || null);
-    if (lidas.current.has(k) && m.lida) return;
-    try {
-      const r = await emailsApi.ler(contaId, pasta, m.uid);
-      lidas.current.set(k, r);
-      if (!m.lida) {
-        mudarNaLista(m.uid, { lida: true });
-        contarNaoLidas(-1);
+  const onMenu = useCallback((e, m) => {
+    if (String(window.getSelection?.() || '')) return;
+    e.preventDefault();
+    setMenu({ m, ponto: { x: e.clientX, y: e.clientY } });
+  }, []);
+  const itensDe = (m) => [
+    [MailOpen, 'Abrir', () => abrir(m)],
+    m.lida ? [Mail, 'Marcar como não lido', () => agir([m], 'nao-lida')] : [MailOpen, 'Marcar como lido', () => agir([m], 'lida')],
+    [Star, m.estrela ? 'Tirar a estrela' : 'Pôr estrela', () => agir([m], m.estrela ? 'sem-estrela' : 'estrela')],
+    m.papel === 'spam' || m.papel === 'lixeira' || m.papel === 'arquivo' ? [Inbox, 'Mover para a Entrada', () => agir([m], 'entrada')] : [Archive, 'Arquivar', () => agir([m], 'arquivo')],
+    ...(m.papel === 'entrada' ? [[ShieldAlert, 'É spam', () => agir([m], 'spam')]] : []),
+    ...(m.papel === 'lixeira' ? [] : [[Trash2, 'Mover para a Lixeira', () => agir([m], 'lixeira')]]),
+    [Search, `Só de ${nomeDe(m.de).split(' ')[0]}`, () => {
+      setDigitado(m.de.email);
+      setBusca(m.de.email);
+    }]
+  ];
+
+  // ---- escrever e pedido ----
+  const escrever = useCallback(() => {
+    setVerLugares(false);
+    setCompondo({ chave: 'novo', endereco: enderecoDe(aqui.current), titulo: 'E-mail novo', conta: aqui.current.caixa === 'todas' ? ultimaCaixa() : aqui.current.caixa, para: [], cc: [], cco: [], assunto: '', texto: '', origem: null });
+  }, []);
+  useEffect(() => {
+    const f = pegarReaberto(); // "Desfazer" do envio, ou envio que falhou
+    if (f) setCompondo(f);
+  }, [versao]);
+
+  const criarPedido = (msg, quem) => {
+    const email = msg.de.email;
+    setPedido({
+      modelo: modeloDoPedido(msg, quem),
+      onCriado: async (o) => {
+        // o cliente passa a ser reconhecido por este endereço
+        await emailsApi.guardarPessoa(o.id, email).catch(() => {});
+        esquecerPessoa(email.toLowerCase());
+        if (!msg.anexos.length) return;
+        toast(msg.anexos.length > 1 ? `Este e-mail tem ${msg.anexos.length} anexos.` : 'Este e-mail tem um anexo.', 'info', 15000, {
+          rotulo: 'Guardar no pedido',
+          fazer: () => guardarNoPedido(msg, o).then(() => toast(`Anexos no pedido ${o.order_number}.`, 'success'), falhou)
+        });
       }
-      if (abertaAtual.current === k) setMsg(r);
-    } catch (err) {
-      if (abertaAtual.current === k) setErroMsg(falhou(err) || '');
-    }
-  };
-
-  const agir = async (acao, aviso) => {
-    const alvo = lista?.mensagens.find((m) => m.uid === aberta) || msg;
-    if (!alvo) return;
-    try {
-      await emailsApi.agir(contaId, { pasta, uids: [alvo.uid], acao });
-      if (acao === 'estrela' || acao === 'sem-estrela') {
-        mudarNaLista(alvo.uid, { estrela: acao === 'estrela' });
-        return;
-      }
-      if (acao === 'nao-lida') {
-        mudarNaLista(alvo.uid, { lida: false });
-        contarNaoLidas(1);
-      } else mudarNaLista(alvo.uid, null);
-      fecharMsg();
-      toast(aviso, 'success');
-    } catch (err) {
-      const m = falhou(err);
-      if (m) toast(m, 'error');
-    }
-  };
-
-  const responder = (modo) => {
-    const meus = contas.map((c) => c.endereco.toLowerCase());
-    const deMim = meus.includes(msg.de.email.toLowerCase());
-    const alvo = deMim ? msg.para : msg.responder_a.length ? msg.responder_a : [msg.de];
-    const ja = new Set([...meus, ...alvo.map((p) => p.email.toLowerCase())]);
-    const outros = modo === 'todos' ? [...(deMim ? [] : msg.para), ...msg.cc].filter((p) => !ja.has(p.email.toLowerCase())) : [];
-    const enc = modo === 'encaminhar';
-    const prefixo = enc ? 'Enc: ' : 'Re: ';
-    const jaTem = enc ? /^(enc|fwd?):/i : /^re:/i;
-    setCompondo({
-      titulo: enc ? 'Encaminhar' : 'Responder',
-      conta: contaId,
-      para: enc ? '' : alvo.map((p) => p.email).join(', '),
-      cc: outros.map((p) => p.email).join(', '),
-      cco: '',
-      assunto: jaTem.test(msg.assunto) ? msg.assunto : prefixo + msg.assunto,
-      texto: '',
-      origem: { pasta, uid: msg.uid, modo: enc ? 'encaminhar' : 'responder' }
     });
   };
 
-  const escreverNovo = async () => {
-    let r = null;
-    try {
-      r = JSON.parse(localStorage.getItem(RASCUNHO));
-    } catch {
-      // rascunho ilegível: começa em branco
-    }
-    if (r?.texto && contas.some((c) => c.id === r.conta) && (await confirmar(`Continuar o e-mail que não foi enviado${r.para ? ` para ${r.para}` : ''}?`, { acao: 'Continuar', cancelar: 'Começar outro' }))) setCompondo(r);
-    else {
-      localStorage.removeItem(RASCUNHO);
-      setCompondo({ titulo: 'Novo e-mail', conta: contaId, para: '', cc: '', cco: '', assunto: '', texto: '', origem: null });
-    }
+  // ---- teclado ----
+  const teclas = useRef(null);
+  teclas.current = (e) => {
+    const alvo = aberta && (mensagens[indice] || aberta);
+    const faz = {
+      j: () => andar(1),
+      k: () => andar(-1),
+      e: () => alvo && agir([alvo], 'arquivo'),
+      delete: () => alvo && agir([alvo], 'lixeira'),
+      backspace: () => alvo && agir([alvo], 'lixeira'),
+      '#': () => alvo && agir([alvo], 'lixeira'),
+      u: () => alvo && agir([alvo], 'nao-lida'),
+      s: () => alvo && agir([alvo], alvo.estrela ? 'sem-estrela' : 'estrela'),
+      x: () => mensagens[indice] && marcar(mensagens[indice], false),
+      r: () => alvo && comandos.current.responder('um'),
+      a: () => alvo && comandos.current.responder('todos'),
+      f: () => alvo && comandos.current.responder('encaminhar'),
+      c: escrever,
+      '/': () => buscaRef.current?.focus(),
+      escape: () => (escolhidas.size ? setEscolhidas(new Map()) : aberta && fechar())
+    }[e.key.toLowerCase()];
+    if (!faz) return;
+    e.preventDefault();
+    faz();
   };
+  useEffect(() => {
+    const f = (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.target.closest?.('input:not([type="checkbox"]), textarea, select, [contenteditable]') || document.querySelector('[role="dialog"], [role="menu"], dialog[open]')) return;
+      teclas.current(e);
+    };
+    window.addEventListener('keydown', f);
+    return () => window.removeEventListener('keydown', f);
+  }, []);
 
-  const baixar = async (a) => {
-    setBaixando(a.parte);
-    try {
-      const url = URL.createObjectURL(await emailsApi.anexo(contaId, pasta, msg.uid, a.parte));
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = a.nome;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 30000);
-    } catch (err) {
-      const m = falhou(err);
-      if (m) toast(m, 'error');
-    } finally {
-      setBaixando('');
-    }
-  };
-
-  if (!contas) {
-    if (!erro) return <Esqueleto />;
+  // ---- tela ----
+  if (!todasContas) {
+    if (!erro) return <div className="px-3 md:px-6 pb-4 h-full"><div className="cartao h-full overflow-hidden"><Esqueleto /></div></div>;
     return (
-      <div role="alert" className="h-full flex flex-col items-center justify-center gap-4 p-8 text-center">
-        <p className="text-sm font-medium text-slate-500">{erro}</p>
-        <button onClick={carregarContas} className={primario}><RefreshCw size={15} /> Tentar de novo</button>
+      <div className="px-3 md:px-6 pb-4 h-full">
+        <div role="alert" className="cartao h-full flex items-center justify-center">
+          <Vazio titulo="Não consegui abrir os e-mails" acao={<button onClick={carregarContas} className="btn btn-tinta"><RefreshCw size={15} /> Tentar de novo</button>}>{erro}</Vazio>
+        </div>
       </div>
     );
   }
+  if (verCaixas || !contas.length) return <EmailCaixas contas={todasContas} onMudou={carregarContas} onFechar={() => irPara('emails')} onAuthError={onAuthError} />;
 
-  const pastaAtual = pastas.find((p) => p.caminho === pasta);
-  const papel = pasta.toUpperCase() === 'INBOX' ? 'entrada' : pastaAtual?.papel;
-  const enviadas = papel === 'enviados' || papel === 'rascunhos';
-  const naLista = lista?.mensagens.find((m) => m.uid === aberta);
-
-  if (verContas || !contas.length) {
-    return (
-      <Contas contas={todas} onMudou={carregarContas} onFechar={() => setVerContas(false)} onAuthError={onAuthError} />
-    );
-  }
+  const mapa = guardado('caixas')?.mapa || {};
+  const pastaAtual = guardado(`pastas|${caixa}`)?.lista.find((p) => p.caminho === pasta);
+  const papel = talvez ? 'spam' : pasta === 'INBOX' ? 'entrada' : caixa === 'todas' ? pasta : pastaAtual?.papel;
+  const nomeLugar = talvez ? 'Podem ser clientes' : caixa === 'todas' ? (pasta === 'INBOX' ? 'Todas as entradas' : 'Todos os enviados') : pastaAtual?.nome || 'Entrada';
+  const suspeitas = (caixa === 'todas' ? contas.map((c) => c.id) : [caixa]).reduce((s, c) => s + (mapa[c]?.talvez || 0), 0);
+  const naoLidas = mensagens.some((m) => !m.lida);
+  const irTalvez = () => ir({ caixa, pasta: 'talvez' });
+  let grupo = '';
 
   return (
-    <div className="h-full flex md:gap-3 md:px-4 md:pb-3 lg:px-6">
-      {/* Caixas e pastas */}
-      <div className="hidden lg:flex w-48 shrink-0 flex-col py-1 overflow-y-auto">
-        <button onClick={escreverNovo} className={`${primario} w-full mb-4`}><PenLine size={15} /> Escrever</button>
-        {contas.map((c) => (
-          <div key={c.id} className="mb-3">
-            <button onClick={() => c.id !== contaId && ir(c.id, 'INBOX')} title={c.endereco} className={`w-full truncate px-3 py-1.5 text-left text-xs font-extrabold transition-colors ${c.id === contaId ? 'text-brand-950' : 'text-slate-400 hover:text-brand-950'}`}>
-              {c.endereco}
-            </button>
-            {c.id === contaId && (pastas.length ? pastas : [{ caminho: 'INBOX', papel: 'entrada', nome: 'Entrada', nao_lidas: 0 }]).map((p) => {
-              const Icone = ICONES[p.papel] || Folder;
-              const ativa = p.caminho === pasta;
-              return (
-                <button key={p.caminho} onClick={() => ir(c.id, p.caminho)} aria-current={ativa ? 'true' : undefined} className={`w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] transition-colors ${ativa ? 'bg-white shadow-sm font-extrabold text-brand-950' : 'font-medium text-slate-500 hover:text-brand-950'}`}>
-                  <Icone size={15} strokeWidth={1.7} className="shrink-0" />
-                  <span className="truncate">{p.nome}</span>
-                  {p.nao_lidas > 0 && p.papel !== 'lixeira' && <span className="ml-auto text-[11px] font-extrabold tabular-nums">{p.nao_lidas}</span>}
-                </button>
-              );
-            })}
-          </div>
-        ))}
-        <button onClick={() => setVerContas(true)} className="mt-auto flex items-center gap-2.5 px-3 py-2 text-xs font-bold text-slate-400 hover:text-brand-950 transition-colors">
-          <Settings2 size={14} /> Caixas de e-mail
-        </button>
+    <div className="h-full px-3 md:px-6 pb-3 md:pb-4 flex gap-4">
+      <div className="hidden xl:flex w-52 shrink-0 flex-col overflow-y-auto [scrollbar-width:none]">
+        <button onClick={escrever} title="Escrever (C)" className="btn btn-tinta w-full mb-4 shrink-0"><PenLine size={15} /> Escrever</button>
+        <Lugares contas={contas} atual={lugar} onIr={ir} onCaixas={() => irPara('emails/~caixas')} />
       </div>
 
-      {/* Lista */}
-      <div className={`${cartao} ${aberta ? 'hidden md:flex' : 'flex'} w-full md:w-[320px] xl:w-[370px] shrink-0 flex-col`}>
-        <div className="p-3 border-b border-black/5 space-y-2">
-          <div className="lg:hidden flex items-center gap-2">
-            <select
-              aria-label="Caixa e pasta"
-              value={`${contaId}|${pasta}`}
-              onChange={(e) => {
-                const i = e.target.value.indexOf('|');
-                ir(e.target.value.slice(0, i), e.target.value.slice(i + 1));
-              }}
-              className="flex-1 min-w-0 !bg-transparent py-2 text-sm font-extrabold text-brand-950 outline-none"
-            >
-              {contas.map((c) => (
-                <optgroup key={c.id} label={c.endereco}>
-                  {(c.id === contaId && pastas.length ? pastas : [{ caminho: 'INBOX', nome: 'Entrada', nao_lidas: 0 }]).map((p) => (
-                    <option key={p.caminho} value={`${c.id}|${p.caminho}`}>{p.nome}{p.nao_lidas ? ` (${p.nao_lidas})` : ''}</option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
-            <button onClick={() => setVerContas(true)} aria-label="Caixas de e-mail" className={redondo}><Settings2 size={17} /></button>
-            <button onClick={escreverNovo} aria-label="Escrever e-mail" className="orb shrink-0"><PenLine size={16} /></button>
-          </div>
-          <div className="flex items-center gap-1">
-            <label className="flex-1 min-w-0 flex items-center gap-2.5 rounded-full bg-black/[0.03] px-4">
-              <Search size={15} className="text-slate-400 shrink-0" />
-              <input value={digitado} onChange={(e) => setDigitado(e.target.value)} type="search" placeholder={`Buscar em ${pastaAtual?.nome || 'Entrada'}`} aria-label="Buscar e-mails" className="w-full min-w-0 !bg-transparent py-2.5 text-[13px] font-medium text-brand-950 outline-none" />
-            </label>
-            <button onClick={() => carregar()} disabled={atualizando} aria-label="Atualizar" title="Atualizar" className={redondo}><RefreshCw size={16} className={atualizando ? 'animate-spin' : ''} /></button>
-          </div>
-        </div>
-        <div className="flex-1 min-h-0 overflow-y-auto">
-          {erro && (
-            <div role="alert" className="m-3 rounded-2xl bg-flame-50 p-4 text-xs font-bold text-flame-600">
-              {erro}
-              <button onClick={() => carregar()} className="block mt-2 underline">Tentar de novo</button>
+      <div className="cartao flex-1 min-w-0 h-full overflow-hidden lg:grid lg:grid-cols-[minmax(19rem,24rem)_minmax(0,1fr)]">
+        {/* Lista */}
+        <div className={`${aberta ? 'hidden lg:flex' : 'flex'} h-full min-h-0 flex-col lg:border-r border-black/5`}>
+          <div className="shrink-0 px-3 pt-2.5 pb-2 border-b border-black/5">
+            <div className="xl:hidden flex items-center gap-1 mb-1.5">
+              <button onClick={() => setVerLugares(true)} aria-haspopup="dialog" className="min-w-0 min-h-11 flex items-center gap-1.5 px-1.5 text-[15px] font-semibold text-brand-950">
+                <span className="truncate">{nomeLugar}</span>
+                {caixa !== 'todas' && contas.length > 1 && <span className="shrink-0 text-xs font-normal text-slate-500">{caixa}</span>}
+                <ChevronDown size={16} className="shrink-0" />
+              </button>
+              <button onClick={escrever} className="btn btn-tinta ml-auto"><PenLine size={15} /> Escrever</button>
             </div>
-          )}
-          {!lista && !erro && <Esqueleto />}
-          {lista && !lista.mensagens.length && <p className="px-6 py-16 text-center text-sm text-slate-500">{busca ? 'Nenhum e-mail encontrado.' : 'Nenhum e-mail aqui.'}</p>}
-          {lista?.mensagens.map((m) => (
-            <button key={m.uid} onClick={() => abrir(m)} aria-current={aberta === m.uid ? 'true' : undefined} className={`relative w-full border-b border-black/5 pl-6 pr-4 py-3 text-left transition-colors ${aberta === m.uid ? 'bg-black/5' : 'hover:bg-black/[0.03]'}`}>
-              {!m.lida && <span className="absolute left-2.5 top-[1.15rem] w-1.5 h-1.5 rounded-full" style={{ background: '#62bb46' }}><span className="sr-only">Não lida</span></span>}
-              <span className="flex items-baseline gap-2">
-                <span className={`truncate text-[13px] text-brand-950 ${m.lida ? 'font-medium' : 'font-extrabold'}`}>
-                  {enviadas ? `Para ${m.para.map(nome).join(', ') || 'ninguém'}` : nome(m.de)}
-                </span>
-                <span className="ml-auto shrink-0 text-xs text-slate-500 tabular-nums">{dataCurta(m.data)}</span>
-              </span>
-              <span className="mt-0.5 flex items-center gap-1.5">
-                <span className={`truncate text-xs ${m.lida ? 'text-slate-500' : 'font-bold text-brand-950'}`}>{m.assunto || '(sem assunto)'}</span>
-                <span className="ml-auto shrink-0 flex items-center gap-1.5 text-slate-400">
-                  {m.estrela && <Star size={12} fill="currentColor" aria-label="Com estrela" />}
-                  {m.respondida && <Reply size={13} aria-label="Respondida" />}
-                  {m.anexos > 0 && <Paperclip size={12} aria-label="Tem anexo" />}
-                </span>
-              </span>
-            </button>
-          ))}
-          {lista && lista.mensagens.length > 0 && lista.mensagens.length < lista.total && (
-            <button onClick={carregarMais} disabled={mais} className="w-full py-4 text-xs font-bold text-slate-500 hover:text-brand-950">
-              {mais ? 'Carregando…' : `Carregar mais (${lista.mensagens.length} de ${lista.total})`}
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Leitura */}
-      <section aria-label="Mensagem" className={`${cartao} ${aberta ? 'flex' : 'hidden md:flex'} flex-1 min-w-0 flex-col`}>
-        {!aberta ? (
-          <div className="flex-1 flex flex-col items-center justify-center gap-3 text-slate-400">
-            <MailOpen size={30} strokeWidth={1.3} />
-            <p className="text-sm font-medium">Escolha um e-mail para ler</p>
-          </div>
-        ) : (
-          <>
-            <div className="flex items-center gap-0.5 px-2 sm:px-3 py-1.5 border-b border-black/5">
-              <button onClick={fecharMsg} aria-label="Voltar para a lista" className={`${redondo} md:hidden`}><ArrowLeft size={18} /></button>
-              <button onClick={() => responder('um')} disabled={!msg} aria-label="Responder" title="Responder" className={redondo}><Reply size={18} /></button>
-              <button onClick={() => responder('todos')} disabled={!msg} aria-label="Responder a todos" title="Responder a todos" className={redondo}><ReplyAll size={18} /></button>
-              <button onClick={() => responder('encaminhar')} disabled={!msg} aria-label="Encaminhar" title="Encaminhar" className={`${redondo} max-sm:hidden`}><Forward size={18} /></button>
-              <span className="ml-auto" />
-              <button onClick={() => agir(naLista?.estrela ? 'sem-estrela' : 'estrela')} disabled={!msg} aria-pressed={Boolean(naLista?.estrela)} aria-label="Estrela" title="Estrela" className={`${redondo} max-sm:hidden`}><Star size={17} fill={naLista?.estrela ? 'currentColor' : 'none'} /></button>
-              <button onClick={() => agir('nao-lida', 'Marcado como não lido.')} disabled={!msg} aria-label="Marcar como não lido" title="Marcar como não lido" className={redondo}><Mail size={17} /></button>
-              {papel === 'lixeira' || papel === 'spam' || papel === 'arquivo' ? (
-                <button onClick={() => agir('entrada', 'Devolvido para a Entrada.')} disabled={!msg} aria-label="Devolver para a Entrada" title="Devolver para a Entrada" className={redondo}><Inbox size={17} /></button>
-              ) : (
-                <button onClick={() => agir('arquivo', 'Arquivado.')} disabled={!msg} aria-label="Arquivar" title="Arquivar" className={redondo}><Archive size={17} /></button>
-              )}
-              {papel === 'entrada' && <button onClick={() => agir('spam', 'Movido para o Spam.')} disabled={!msg} aria-label="É spam" title="É spam" className={redondo}><ShieldAlert size={17} /></button>}
-              {papel !== 'lixeira' && <button onClick={() => agir('lixeira', 'Movido para a Lixeira.')} disabled={!msg} aria-label="Mover para a Lixeira" title="Mover para a Lixeira" className={redondo}><Trash2 size={17} /></button>}
-            </div>
-            {erroMsg && <p role="alert" className="m-5 rounded-2xl bg-flame-50 p-4 text-sm font-bold text-flame-600">{erroMsg}</p>}
-            {!msg && !erroMsg && <Esqueleto />}
-            {msg && (
-              <div key={msg.uid} className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-7 py-5 animate-fade-up">
-                <h2 className="text-xl font-extrabold tracking-tight text-brand-950 [overflow-wrap:anywhere]">{msg.assunto || '(sem assunto)'}</h2>
-                <div className="mt-4 mb-5 flex items-start gap-3">
-                  <span aria-hidden="true" className="w-10 h-10 shrink-0 rounded-full bg-brand-100 text-brand-700 flex items-center justify-center font-extrabold">{nome(msg.de).charAt(0).toUpperCase()}</span>
-                  <div className="min-w-0 flex-1 text-xs text-slate-500 [overflow-wrap:anywhere]">
-                    <p className="text-sm font-bold text-brand-950">{nome(msg.de)}</p>
-                    {msg.de.nome && <p>{msg.de.email}</p>}
-                    <p className="mt-1">Para {msg.para.map(completo).join(', ') || 'destinatários ocultos'}</p>
-                    {msg.cc.length > 0 && <p>Cc {msg.cc.map(completo).join(', ')}</p>}
-                  </div>
-                  <time className="shrink-0 text-[13px] text-slate-500">{msg.data && new Date(msg.data).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</time>
-                </div>
-                {msg.anexos.length > 0 && (
-                  <div className="mb-5 flex flex-wrap gap-2">
-                    {msg.anexos.map((a) => (
-                      <button key={a.parte} onClick={() => baixar(a)} disabled={baixando === a.parte} className="max-w-full inline-flex items-center gap-2.5 rounded-2xl border border-black/5 bg-black/[0.03] px-4 py-2.5 text-xs font-bold text-brand-950 hover:bg-black/5 transition-colors">
-                        {baixando === a.parte ? <LoaderCircle size={15} className="animate-spin shrink-0" /> : <Download size={15} className="shrink-0" />}
-                        <span className="truncate">{a.nome}</span>
-                        <span className="font-medium text-slate-400 whitespace-nowrap">{tamanho(a.tamanho)}</span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-                <Corpo msg={msg} spam={papel === 'spam'} />
-                <div className="mt-6 flex flex-wrap gap-2">
-                  <button onClick={() => responder('um')} className={primario}><Reply size={15} /> Responder</button>
-                  <button onClick={() => responder('encaminhar')} className="inline-flex items-center gap-2 rounded-full bg-black/[0.03] px-5 py-2.5 text-sm font-bold text-brand-950 hover:bg-black/5 transition-colors"><Forward size={15} /> Encaminhar</button>
-                </div>
+            {marcadas.length ? (
+              <div className="flex items-center gap-0.5 min-h-11 pl-1.5">
+                <span className="mr-auto text-[13px] text-brand-950 tabular-nums">{marcadas.length} escolhido{marcadas.length > 1 ? 's' : ''}</span>
+                {papel === 'spam' || papel === 'lixeira' || papel === 'arquivo'
+                  ? <button onClick={() => agir(marcadas, 'entrada')} aria-label="Mover para a Entrada" title="Mover para a Entrada" className="btn-icone"><Inbox size={17} strokeWidth={1.7} /></button>
+                  : <button onClick={() => agir(marcadas, 'arquivo')} aria-label="Arquivar" title="Arquivar" className="btn-icone"><Archive size={17} strokeWidth={1.7} /></button>}
+                {papel !== 'lixeira' && <button onClick={() => agir(marcadas, 'lixeira')} aria-label="Mover para a Lixeira" title="Mover para a Lixeira" className="btn-icone"><Trash2 size={17} strokeWidth={1.7} /></button>}
+                {papel === 'entrada' && <button onClick={() => agir(marcadas, 'spam')} aria-label="É spam" title="É spam" className="btn-icone"><ShieldAlert size={17} strokeWidth={1.7} /></button>}
+                <button onClick={() => agir(marcadas, marcadas.some((m) => !m.lida) ? 'lida' : 'nao-lida')} aria-label={marcadas.some((m) => !m.lida) ? 'Marcar como lidos' : 'Marcar como não lidos'} title={marcadas.some((m) => !m.lida) ? 'Marcar como lidos' : 'Marcar como não lidos'} className="btn-icone">{marcadas.some((m) => !m.lida) ? <MailOpen size={17} strokeWidth={1.7} /> : <Mail size={17} strokeWidth={1.7} />}</button>
+                {marcadas.length < mensagens.length && <button onClick={() => setEscolhidas(new Map(mensagens.map((m) => [chaveMsg(m), m])))} aria-label="Escolher todos da lista" title="Escolher todos da lista" className="btn-icone"><Check size={17} strokeWidth={1.7} /></button>}
+                <button onClick={() => setEscolhidas(new Map())} aria-label="Largar a escolha" title="Largar a escolha (Esc)" className="btn-icone"><X size={17} strokeWidth={1.7} /></button>
+              </div>
+            ) : (
+              <div className="flex items-center gap-1">
+                <label className="flex-1 min-w-0 flex items-center gap-2.5 rounded-full bg-black/[0.04] px-4">
+                  <Search size={15} className="text-slate-500 shrink-0" />
+                  <input
+                    ref={buscaRef}
+                    value={digitado}
+                    onChange={(e) => setDigitado(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key !== 'Escape') return;
+                      setDigitado('');
+                      setBusca('');
+                      e.currentTarget.blur();
+                    }}
+                    type="search"
+                    enterKeyHint="search"
+                    placeholder="Buscar nome, assunto, texto ou anexo"
+                    aria-label="Buscar e-mails"
+                    className="w-full min-w-0 min-h-10 !bg-transparent text-[13px] text-brand-950 !outline-none !shadow-none"
+                  />
+                </label>
+                <button onClick={() => carregar()} disabled={atualizando} aria-label="Atualizar" title="Atualizar" className="btn-icone"><RefreshCw size={16} strokeWidth={1.7} className={atualizando ? 'animate-spin' : ''} /></button>
               </div>
             )}
-          </>
-        )}
-      </section>
+            {!talvez && (
+              <div className="mt-2 -mx-3 px-3 flex gap-1 overflow-x-auto [scrollbar-width:none]" role="group" aria-label="Filtrar">
+                {busca && pasta === 'INBOX' ? (
+                  <Segmento rotulo="Onde buscar" valor={soAqui ? 'aqui' : 'tudo'} onTrocar={(v) => setSoAqui(v === 'aqui')} opcoes={[{ id: 'tudo', label: 'Todas as pastas' }, { id: 'aqui', label: 'Só na Entrada' }]} />
+                ) : FILTROS.map((x) => (
+                  <button key={x.id} aria-pressed={filtro === x.id} onClick={() => setFiltro(x.id)} className={`btn btn-p shrink-0 ${filtro === x.id ? 'bg-brand-100 text-brand-950' : 'btn-nu'}`}>{x.label}</button>
+                ))}
+                {!busca && naoLidas && pasta !== 'enviados' && papel !== 'enviados' && (
+                  <button onClick={tudoLido} title="Marcar todos como lidos" aria-label="Marcar todos como lidos" className="btn btn-nu btn-p shrink-0 ml-auto"><MailOpen size={14} /></button>
+                )}
+              </div>
+            )}
+          </div>
 
-      {compondo && (
-        <Escrever
-          inicio={compondo}
-          contas={contas}
-          onAuthError={onAuthError}
-          onFechar={() => setCompondo(null)}
-          onEnviado={(aviso, f) => {
-            setCompondo(null);
-            toast(aviso || 'E-mail enviado.', aviso ? 'info' : 'success');
-            if (f.origem?.modo === 'responder' && f.origem.pasta === pasta) mudarNaLista(f.origem.uid, { respondida: true });
-            if (papel === 'enviados') carregar({ silent: true });
-          }}
-        />
+          <div key={chave} className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
+            {erro && (
+              <p role="alert" className="flex items-center gap-3 px-5 py-3 border-b border-black/5 text-[13px] text-flame-600">
+                <span className="mr-auto">{erro}{lista ? ' Mostrando o que já estava aqui.' : ''}</span>
+                <button onClick={() => carregar()} className="btn btn-claro btn-p">Tentar de novo</button>
+              </p>
+            )}
+            {talvez && (
+              <p className="px-5 py-3 border-b border-black/5 text-[13px] leading-relaxed text-slate-500">
+                Estes e-mails caíram no Spam, mas falam de placa, troféu ou homenagem. O que for de cliente, mova para a Entrada.
+              </p>
+            )}
+            {papel === 'entrada' && !busca && !filtro && suspeitas > 0 && (
+              <button onClick={irTalvez} className="w-full flex items-center gap-3 px-5 py-3 border-b border-black/5 text-left text-[13px] text-slate-600 hover:bg-black/[0.03] transition-colors">
+                <span className="selo ambar">{suspeitas}</span>
+                <span className="mr-auto">{suspeitas > 1 ? 'no Spam podem ser de clientes' : 'no Spam pode ser de cliente'}</span>
+                <span className="text-brand-950 underline underline-offset-4 decoration-slate-300">Ver</span>
+              </button>
+            )}
+            {!lista && !erro && <Esqueleto />}
+            {lista?.parcial && <p role="status" className="px-5 py-3 text-[13px] text-slate-500">Procurando nos e-mails mais antigos…</p>}
+            {lista && !mensagens.length && !lista.parcial && (
+              busca ? (
+                <Vazio titulo="Nada encontrado" acao={<button onClick={() => { setDigitado(''); setBusca(''); }} className="btn btn-claro">Limpar a busca</button>}>Nenhum e-mail com “{busca}”{pasta === 'INBOX' && !soAqui ? ' em nenhuma pasta' : ''}.</Vazio>
+              ) : (
+                <Vazio titulo={filtro ? 'Nenhum e-mail assim' : talvez ? 'Nada para conferir' : papel === 'entrada' ? 'Entrada vazia' : 'Pasta vazia'} acao={filtro && <button onClick={() => setFiltro('')} className="btn btn-claro">Ver tudo</button>}>
+                  {filtro ? 'O filtro não achou nada nesta pasta.' : talvez ? 'Nenhum e-mail do Spam parece ser de cliente.' : 'O que chegar aparece aqui sozinho.'}
+                </Vazio>
+              )
+            )}
+            {mensagens.length > 0 && (
+              <ul aria-label="E-mails">
+                {mensagens.map((m) => {
+                  const k = chaveMsg(m);
+                  const g = grupoDe(m.ordem);
+                  const titulo = g !== grupo && g;
+                  grupo = g;
+                  return (
+                    <React.Fragment key={k}>
+                      {titulo && <li className="correio-dia">{titulo}</li>}
+                      <Linha m={m} aberta={Boolean(aberta) && k === chaveMsg(aberta)} marcada={escolhidas.has(k)} marcando={escolhidas.size > 0} mostraCaixa={caixa === 'todas' && contas.length > 1} temRascunho={Boolean(rascunho(k))} onAbrir={abrir} onMarcar={marcar} onAgir={onAgir} onMenu={onMenu} onPassar={onPassar} />
+                    </React.Fragment>
+                  );
+                })}
+              </ul>
+            )}
+            {temMais && <button ref={fim} onClick={carregarMais} disabled={mais} className="w-full py-5 text-[13px] text-slate-500 hover:text-brand-950">{mais ? 'Carregando…' : `Mais antigos (${lista.total - mensagens.length})`}</button>}
+          </div>
+        </div>
+
+        {/* Leitura */}
+        <section aria-label="Mensagem" className={`${aberta ? 'flex' : 'hidden lg:flex'} h-full min-h-0 min-w-0 flex-col`}>
+          {aberta ? (
+            <EmailLeitura
+              key={chaveMsg(aberta)}
+              alvo={aberta}
+              linha={mensagens[indice]}
+              lugar={lugar}
+              contas={contas}
+              estreita={estreita}
+              comandos={comandos}
+              onAgir={onAgir}
+              onAndar={andar}
+              onFechar={fechar}
+              onLida={(m) => {
+                if (mensagens[indice]?.lida === false) contar(m, -1);
+                mudar([chaveMsg(m)], { lida: true });
+              }}
+              onPedido={criarPedido}
+              onAbrirPedido={(p) => setPedido({ pedido: { id: p.id } })}
+              onAuthError={onAuthError}
+            />
+          ) : (
+            <div className="flex-1 flex items-center justify-center">
+              <Vazio titulo="Escolha um e-mail">
+                Com o teclado: <kbd className="tecla">J</kbd> e <kbd className="tecla">K</kbd> andam na lista, <kbd className="tecla">R</kbd> responde e <kbd className="tecla">E</kbd> arquiva.
+              </Vazio>
+            </div>
+          )}
+        </section>
+      </div>
+
+      {verLugares && (
+        <div className="xl:hidden fixed inset-0 z-[45] flex items-end lg:items-start lg:p-6 lg:pl-28 bg-brand-950/60" onClick={(e) => e.target === e.currentTarget && setVerLugares(false)}>
+          <div role="dialog" aria-modal="true" aria-label="Caixas e pastas" tabIndex={-1} ref={(el) => el?.focus({ preventScroll: true })} onKeyDown={(e) => e.key === 'Escape' && setVerLugares(false)} className="menu folha lg:!w-80 lg:!rounded-[1.75rem]">
+            <Lugares contas={contas} atual={lugar} onIr={ir} onCaixas={() => { setVerLugares(false); irPara('emails/~caixas'); }} />
+          </div>
+        </div>
       )}
+      {menu && <MenuEmail titulo={`Ações do e-mail de ${nomeDe(menu.m.de)}`} itens={itensDe(menu.m)} ponto={menu.ponto} onFechar={() => setMenu(null)} />}
+      {compondo && <EmailEscrever inicio={compondo} contas={contas} onFechar={() => setCompondo(null)} onAuthError={onAuthError} />}
+      {pedido && <PedidoEmJanela {...pedido} onFechar={() => setPedido(null)} onAuthError={onAuthError} />}
     </div>
   );
 }
