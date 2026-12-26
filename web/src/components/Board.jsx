@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { DragDropContext, Droppable, Draggable } from '@hello-pangea/dnd';
 import { Archive, CloudOff, Plus, MessageCircle, Search, X } from 'lucide-react';
 import { api, getUser } from '../api';
-import { podeMover, useAvisarMovido } from '../acoesPedido';
+import { podeMover, useAcoesPedido, useAvisarMovido } from '../acoesPedido';
 import { confirmar } from '../confirmar';
 import { COLUMNS, formatBRL, parseBRL } from '../constants';
 import { FILTROS, combina, porEntrega, quitado, resolvido } from '../pedidos';
@@ -12,9 +12,11 @@ import { irPara, useRota } from '../rota';
 import { Segmento } from '../ui';
 import { useCelular } from '../useCelular';
 import { usePolling } from '../usePolling';
+import AgendaPedidos from './AgendaPedidos';
 import Archived from './Archived';
 import Contador from './Contador';
 import ListaPedidos from './ListaPedidos';
+import { useMenuPedido } from './MenuPedido';
 import OrderCard from './OrderCard';
 import OrderModal from './OrderModal';
 import { useToast } from './Toast';
@@ -22,6 +24,7 @@ import { useToast } from './Toast';
 const VISOES = [
   { id: 'quadro', label: 'Quadro' },
   { id: 'lista', label: 'Lista' },
+  { id: 'agenda', label: 'Agenda' },
   { id: 'arquivados', label: 'Arquivados' }
 ];
 
@@ -42,7 +45,7 @@ export default function Board({ onAuthError }) {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [falha, setFalha] = useState('');
-  const [modal, setModal] = useState(null); // null | 'new' | order object
+  const [modal, setModal] = useState(null); // null | 'new' | { modelo } | pedido
   const [search, setSearch] = useState('');
   const [etapa, setEtapa] = useState('novo'); // celular: uma etapa por vez
   const [emAndamento, setEmAndamento] = useState(null); // ação em vários pedidos
@@ -133,20 +136,20 @@ export default function Board({ onAuthError }) {
     conhecidos.current?.add(order.id);
     setOrders((prev) => (prev.some((o) => o.id === order.id) ? prev.map((o) => (o.id === order.id ? { ...o, ...order } : o)) : [...prev, order]));
   }, [prepararMovimento]);
-  const tirar = (id) => {
+  const tirar = useCallback((id) => {
     versao.current += 1;
     prepararMovimento();
     setOrders((prev) => prev.filter((o) => o.id !== id));
-  };
+  }, [prepararMovimento]);
 
   const mover = useCallback(
-    async (order, status, animar = true) => {
+    async (order, status, animar = true, volta = false) => {
       ocupado.current += 1;
       aplicar({ ...order, status }, animar);
       try {
         const resultado = await api.moveOrder(order.id, status);
         aplicar(resultado.order);
-        avisarMovido(resultado);
+        avisarMovido(resultado, volta ? undefined : { de: order.status, desfazer: () => mover(resultado.order, order.status, true, true) });
       } catch (err) {
         aplicar(order);
         if (!onAuthError(err)) toast(err.message, 'error');
@@ -175,6 +178,10 @@ export default function Board({ onAuthError }) {
   );
 
   const abrir = useCallback((order) => abrirPedido(order.id, () => setModal(order)), []);
+  const acoes = useAcoesPedido({ aplicar, tirar, mover: avancar, onAuthError });
+  const recarregar = useCallback(() => load({ silent: true }), [load]);
+  const { elemento: menuAberto, noPedido, noBotao } = useMenuPedido({ acoes, onAbrir: abrir, onMudou: recarregar, onAuthError });
+  const menu = useMemo(() => ({ noPedido, noBotao }), [noPedido, noBotao]);
   const fechar = () => fecharPedido(modal?.id, () => setModal(null));
 
   const handleSaved = (order, isNew) => {
@@ -191,8 +198,9 @@ export default function Board({ onAuthError }) {
     toast(isNew ? `Pedido ${order.order_number} criado.` : `Pedido ${order.order_number} atualizado.`, 'success');
   };
 
-  // Uma ação em vários pedidos, um por vez. `fazer` devolve o pedido novo, ou nada se saiu do quadro.
-  const emLote = async (lista, fazer, aviso) => {
+  // Uma ação em vários pedidos, um por vez. `fazer` devolve o pedido novo, ou nada se saiu do
+  // quadro; `voltar` faz o contrário e liga o "Desfazer".
+  const emLote = async (lista, fazer, aviso, voltar) => {
     setEmAndamento({ feitos: 0, total: lista.length });
     ocupado.current += 1;
     let feitos = 0;
@@ -204,7 +212,7 @@ export default function Board({ onAuthError }) {
         feitos += 1;
         setEmAndamento({ feitos, total: lista.length });
       }
-      toast(aviso(feitos), 'success');
+      toast(aviso(feitos), 'success', 8000, voltar && { rotulo: 'Desfazer', fazer: () => emLote(lista, voltar, () => 'Desfeito.') });
       return true;
     } catch (err) {
       if (!onAuthError(err)) toast(`Fiz ${feitos} de ${lista.length} e parei. ${err.message}`, 'error', 8000);
@@ -215,7 +223,7 @@ export default function Board({ onAuthError }) {
       atualizarPainel();
     }
   };
-  const arquivar = (lista) => emLote(lista, (o) => api.archiveOrder(o.id, true).then(() => null), (n) => `${n} pedido${n > 1 ? 's arquivados' : ' arquivado'}.`);
+  const arquivar = (lista) => emLote(lista, (o) => api.archiveOrder(o.id, true).then(() => null), (n) => `${n} pedido${n > 1 ? 's arquivados' : ' arquivado'}.`, (o) => api.archiveOrder(o.id, false));
 
   const resolvidos = useMemo(() => orders.filter(resolvido), [orders]);
   const arquivarResolvidos = async () => {
@@ -264,10 +272,10 @@ export default function Board({ onAuthError }) {
   }
 
   return (
-    <div className={`${visao === 'quadro' ? 'md:h-full' : 'min-h-full'} flex flex-col`}>
+    <div className={`${visao === 'lista' ? 'min-h-full' : 'md:h-full'} flex flex-col`}>
       <div className="px-3 md:px-6 pb-3 flex flex-wrap items-center gap-2.5">
-        <div className="mr-auto">{segmento}</div>
-        <div className="relative order-last md:order-none w-full md:w-40 lg:w-60">
+        <div className="max-md:w-full mr-auto">{segmento}</div>
+        <div className="relative max-md:flex-1 md:w-40 lg:w-60">
           <Search size={16} strokeWidth={1.7} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
           <input
             ref={buscaRef}
@@ -326,7 +334,19 @@ export default function Board({ onAuthError }) {
       )}
 
       {visao === 'lista' ? (
-        <ListaPedidos pedidos={visiveis} carregando={loading && !orders.length} filtrando={filtrando} emAndamento={emAndamento} onAbrir={abrir} onAvancar={avancar} onLote={emLote} onArquivar={arquivar} />
+        <ListaPedidos pedidos={visiveis} carregando={loading && !orders.length} filtrando={filtrando} emAndamento={emAndamento} menu={menu} onAbrir={abrir} onAvancar={avancar} onLote={emLote} onArquivar={arquivar} />
+      ) : visao === 'agenda' ? (
+        <AgendaPedidos
+          pedidos={visiveis}
+          celular={celular}
+          menu={menu}
+          onAbrir={abrir}
+          onNovo={(due_date) => setModal({ modelo: { due_date } })}
+          onRemarcar={acoes.remarcar}
+          onArrastar={(sim) => {
+            ocupado.current += sim ? 1 : -1;
+          }}
+        />
       ) : celular ? (
         <>
           <div className="px-3 pb-3 grid grid-cols-4 gap-1.5" role="tablist" aria-label="Etapas">
@@ -352,7 +372,7 @@ export default function Board({ onAuthError }) {
                 {col.id === 'entregue' && botaoArquivar}
                 <div className="px-3 pb-4 space-y-2.5">
                   {col.cards.map((order) => (
-                    <OrderCard key={order.id} order={order} onOpen={abrir} onAvancar={avancar} grande />
+                    <OrderCard key={order.id} order={order} onOpen={abrir} onAvancar={avancar} menu={menu} grande />
                   ))}
                   {vazio(col.cards)}
                 </div>
@@ -403,7 +423,7 @@ export default function Board({ onAuthError }) {
                                   style={prov.draggableProps.style}
                                   onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && abrir(order)}
                                 >
-                                  <OrderCard order={order} dragging={snap.isDragging} onOpen={abrir} onAvancar={avancar} />
+                                  <OrderCard order={order} dragging={snap.isDragging} onOpen={abrir} onAvancar={avancar} menu={menu} />
                                 </div>
                               )}
                             </Draggable>
@@ -421,9 +441,11 @@ export default function Board({ onAuthError }) {
         </>
       )}
 
+      {menuAberto}
       {modal && (
         <OrderModal
-          order={modal === 'new' ? null : modal}
+          order={modal === 'new' || modal.modelo ? null : modal}
+          modelo={modal.modelo}
           onClose={() => {
             fechar();
             load({ silent: true }); // anexos incluídos dentro do pedido

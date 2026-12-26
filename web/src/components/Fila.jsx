@@ -6,6 +6,7 @@ import { PLATE_SIZES, PRODUCTS } from '../constants';
 import { GRUPOS_FILA, assunto, demorando, quem, resumo } from '../fila';
 import { atualizarPainel, usePainel } from '../painel';
 import { normalizar } from '../pedidos';
+import { largarRascunho, useRascunho } from '../rascunhos';
 import { irPara } from '../rota';
 import { Vazio, formatPhoneBR, haQuanto } from '../ui';
 import { useTelaEstreita } from '../useCelular';
@@ -14,20 +15,6 @@ import { Anexo, PinModal, Transcricao, hora, useConversa } from './conversa';
 import PedidoEmJanela from './PedidoEmJanela';
 import { useToast } from './Toast';
 
-// O que foi digitado e ainda não enviado, por item: trocar de item não apaga.
-const rascunhos = new Map();
-function useRascunho(id, inicial = '') {
-  const [texto, setTexto] = useState(() => rascunhos.get(id) ?? inicial);
-  return [
-    texto,
-    (t) => {
-      setTexto(t);
-      if (t) rascunhos.set(id, t);
-      else rascunhos.delete(id);
-    }
-  ];
-}
-
 const tamanhoArquivo = (bytes) => {
   const n = Number(bytes);
   if (!Number.isFinite(n) || n <= 0) return '';
@@ -35,7 +22,7 @@ const tamanhoArquivo = (bytes) => {
 };
 
 // Respostas prontas (as mesmas da extensão) para começar o texto com um clique.
-function Prontas({ onUsar }) {
+export function Prontas({ onUsar }) {
   const [lista, setLista] = useState([]);
   useEffect(() => {
     let vivo = true;
@@ -83,6 +70,7 @@ function Escrita({ rotulo, dica, valor, onTrocar, onEnviar, children }) {
 
 const ATALHO = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ Enter' : 'Ctrl Enter';
 const Carregando = () => <LoaderCircle size={15} className="animate-spin" />;
+const Tecla = ({ children }) => <kbd aria-hidden="true" className="tecla hidden lg:inline-flex opacity-60">{children}</kbd>;
 
 // Dúvida, arte, nota ou ficha que o Hermes mandou para uma pessoa decidir.
 function DoHermes({ item, travado, onResolvido, onAuthError }) {
@@ -99,7 +87,7 @@ function DoHermes({ item, travado, onResolvido, onAuthError }) {
     setOcupado(true);
     try {
       const r = await fazer();
-      rascunhos.delete(item.id);
+      largarRascunho(item.id);
       if (r?.estado === 'erro') toast(r.resposta || 'A nota não foi autorizada.', 'error', 10000);
       else toast(aviso, 'success');
       onResolvido();
@@ -171,20 +159,21 @@ function DoHermes({ item, travado, onResolvido, onAuthError }) {
           </>
         ) : (
           <div className="flex flex-wrap items-center justify-end gap-2">
-            <button onClick={() => setCorrigindo(true)} disabled={parado} className="btn btn-claro">Pedir correção</button>
+            <button data-atalho="c" onClick={() => setCorrigindo(true)} disabled={parado} className="btn btn-claro">Pedir correção <Tecla>C</Tecla></button>
             {m.tipo === 'nf' ? (
               <button
+                data-atalho="a"
                 onClick={async () => {
                   if (await confirmar(`Emitir a nota de ${quem(item)}?\n\nEla vai direto para a SEFAZ.`, { acao: 'Emitir nota' })) emitir();
                 }}
                 disabled={parado}
                 className="btn btn-tinta"
               >
-                {ocupado ? <Carregando /> : <Check size={16} />} Aprovar e emitir
+                {ocupado ? <Carregando /> : <Check size={16} />} Aprovar e emitir <Tecla>A</Tecla>
               </button>
             ) : (
-              <button onClick={() => decidir('aprovado', 'Aprovado. O Hermes segue com o cliente.')} disabled={parado} className="btn btn-tinta">
-                {ocupado ? <Carregando /> : <Check size={16} />} Aprovar
+              <button data-atalho="a" onClick={() => decidir('aprovado', 'Aprovado. O Hermes segue com o cliente.')} disabled={parado} className="btn btn-tinta">
+                {ocupado ? <Carregando /> : <Check size={16} />} Aprovar <Tecla>A</Tecla>
               </button>
             )}
           </div>
@@ -264,11 +253,12 @@ function PedidoNovo({ item, travado, onResolvido, onAuthError }) {
       <div className="shrink-0 border-t border-black/5 px-5 sm:px-7 py-4 flex flex-wrap items-center gap-2">
         <button onClick={descartar} disabled={parado} className="btn btn-nu perigo mr-auto -ml-3">Não é pedido</button>
         <button
+          data-atalho="a"
           onClick={() => aceitar(form, (r) => `Pedido ${r.order.order_number} criado${r.attached_files ? `, com ${r.attached_files} arquivo${r.attached_files > 1 ? 's' : ''}` : ''}.`)}
           disabled={parado || !form.customer_name.trim()}
           className="btn btn-tinta"
         >
-          {ocupado ? <Carregando /> : <Check size={16} />} Criar pedido
+          {ocupado ? <Carregando /> : <Check size={16} />} Criar pedido <Tecla>A</Tecla>
         </button>
       </div>
     </>
@@ -294,8 +284,8 @@ function ArteAprovada({ item, travado, onResolvido, onAuthError }) {
       </div>
       <div className="shrink-0 border-t border-black/5 px-5 sm:px-7 py-4 flex flex-wrap items-center gap-2">
         <button onClick={descartar} disabled={parado} className="btn btn-nu perigo mr-auto -ml-3">Não é aprovação</button>
-        <button onClick={() => aceitar({}, (r) => `${r.order.order_number} foi para Em produção.`)} disabled={parado || !s.order_id} className="btn btn-tinta">
-          {ocupado ? <Carregando /> : <Check size={16} />} Mandar para produção
+        <button data-atalho="a" onClick={() => aceitar({}, (r) => `${r.order.order_number} foi para Em produção.`)} disabled={parado || !s.order_id} className="btn btn-tinta">
+          {ocupado ? <Carregando /> : <Check size={16} />} Mandar para produção <Tecla>A</Tecla>
         </button>
       </div>
     </>
@@ -463,6 +453,36 @@ export default function Fila({ item: idAberto, onAuthError }) {
   const aberto = fila.find((i) => i.id === idAberto) || (!idAberto && !estreita && lista[0]) || null;
   const sumiu = Boolean(idAberto && painel && !aberto);
 
+  // Teclado: J e K andam na fila, A leva o foco ao botão principal (Enter confirma), C pede
+  // correção e R escreve a resposta. A sozinho nunca aprova: a arte aprovada vai ao cliente.
+  const andar = useRef(null);
+  andar.current = (tecla) => {
+    if (tecla === 'j' || tecla === 'k') {
+      const i = lista.findIndex((x) => x.id === aberto?.id);
+      const alvo = lista[i < 0 ? 0 : i + (tecla === 'j' ? 1 : -1)];
+      if (alvo) irPara(`atendimento/fila/${alvo.id}`, { trocar: true });
+      return Boolean(alvo);
+    }
+    const el = document.querySelector(tecla === 'r' ? '[data-detalhe] textarea' : `[data-detalhe] [data-atalho="${tecla}"]`);
+    if (!el || el.disabled) return false;
+    if (tecla === 'c') el.click();
+    else el.focus();
+    return true;
+  };
+  useEffect(() => {
+    const f = (e) => {
+      const tecla = e.key.toLowerCase();
+      if (!'jkacr'.includes(tecla) || tecla.length !== 1 || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.target.closest?.('input, textarea, select, [contenteditable]') || document.querySelector('[role="dialog"], [role="menu"], dialog[open]')) return;
+      if (andar.current(tecla)) e.preventDefault();
+    };
+    window.addEventListener('keydown', f);
+    return () => window.removeEventListener('keydown', f);
+  }, []);
+  useEffect(() => {
+    if (aberto) document.querySelector(`[data-fila="${CSS.escape(aberto.id)}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [aberto?.id]);
+
   if (!painel) return <div className="cartao h-full"><Vazio titulo={falha ? 'Não consegui carregar a fila' : 'Carregando a fila…'}>{falha}</Vazio></div>;
   if (!fila.length) {
     return (
@@ -502,6 +522,7 @@ export default function Fila({ item: idAberto, onAuthError }) {
             return (
               <li key={item.id}>
                 <button
+                  data-fila={item.id}
                   onClick={() => irPara(`atendimento/fila/${item.id}`, { trocar: !estreita })}
                   aria-current={sel ? 'true' : undefined}
                   className={`w-full rounded-2xl px-3.5 py-3 text-left transition-colors ${sel ? 'bg-brand-50' : 'hover:bg-black/[0.025]'}`}
@@ -517,8 +538,9 @@ export default function Fila({ item: idAberto, onAuthError }) {
             );
           })}
         </ul>
+        <p className="hidden lg:flex shrink-0 items-center gap-1.5 border-t border-black/5 px-5 py-2.5 text-xs text-slate-500"><kbd className="tecla">J</kbd> <kbd className="tecla">K</kbd> andam na fila <span className="mx-1">·</span> <kbd className="tecla">?</kbd> todos os atalhos</p>
       </div>
-      <div className={`${aberto || sumiu ? 'block' : 'hidden lg:block'} h-full min-h-0`}>
+      <div data-detalhe="" className={`${aberto || sumiu ? 'block' : 'hidden lg:block'} h-full min-h-0`}>
         {aberto ? (
           <Detalhe key={aberto.id} item={aberto} onVoltar={() => irPara('atendimento/fila')} onResolvido={() => resolvido(aberto)} onAuthError={onAuthError} />
         ) : sumiu ? (

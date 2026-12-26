@@ -2,17 +2,10 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Archive, ArrowLeft, CheckCheck, PackageCheck, SkipForward, X } from 'lucide-react';
 import { api } from '../api';
-import { addDaysISO, describeDay, formatBRL, todayISO } from '../constants';
-import { etapaDe, podeMover, useAvisarMovido } from '../acoesPedido';
-import { prazo, resumoProduto, somaDiasUteis } from '../pedidos';
+import { describeDay, formatBRL, todayISO } from '../constants';
+import { DATAS_RAPIDAS, etapaDe, podeMover, useAvisarMovido } from '../acoesPedido';
+import { prazo, resumoProduto } from '../pedidos';
 import { useToast } from './Toast';
-
-const DATAS = [
-  ['Hoje', () => todayISO()],
-  ['Amanhã', () => addDaysISO(todayISO(), 1)],
-  ['3 dias úteis', () => somaDiasUteis(todayISO(), 3)],
-  ['5 dias úteis', () => somaDiasUteis(todayISO(), 5)]
-];
 
 function Opcao({ icone: Icone, titulo, children, ...props }) {
   return (
@@ -118,7 +111,7 @@ export default function RevisaoPedidos({ pedidos, onFechar, onAuthError }) {
 
             <h3 className="mt-6 mb-2 text-sm font-bold text-brand-950">Ainda vamos fazer? Marque a nova data</h3>
             <div className="flex flex-wrap gap-1.5">
-              {DATAS.map(([nome, data]) => (
+              {DATAS_RAPIDAS.map(([nome, data]) => (
                 <button key={nome} disabled={ocupado} onClick={() => remarcar(data())} className="btn btn-claro btn-p">{nome}</button>
               ))}
               <label className="btn btn-claro btn-p relative overflow-hidden focus-within:border-brand-500">

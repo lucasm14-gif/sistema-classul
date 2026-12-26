@@ -2,8 +2,9 @@ import React, { memo } from 'react';
 import { ArrowRight, MessageCircle, Paperclip } from 'lucide-react';
 import { proximaEtapa } from '../acoesPedido';
 import { CASE_COLOR_DOT, formatBRL } from '../constants';
-import { prazo, resumoProduto } from '../pedidos';
+import { prazo, resumoProduto, textoParado } from '../pedidos';
 import { openWhatsApp } from '../whatsapp';
+import { BotaoMenu } from './MenuPedido';
 
 export const TOM_PRAZO = { atrasado: 'vermelho', hoje: 'ambar', neutro: '' };
 
@@ -21,10 +22,11 @@ export function Selos({ order }) {
 }
 
 // `grande`: no celular, onde arrastar entre colunas não funciona bem, o avanço é um botão largo.
-function OrderCard({ order, dragging, onOpen, onAvancar, grande }) {
+function OrderCard({ order, dragging, onOpen, onAvancar, menu, grande }) {
   const entrega = prazo(order);
   const produto = resumoProduto(order);
   const proxima = proximaEtapa(order);
+  const espera = textoParado(order);
   const parar = (fazer) => (e) => {
     e.stopPropagation();
     fazer();
@@ -35,6 +37,7 @@ function OrderCard({ order, dragging, onOpen, onAvancar, grande }) {
       data-pedido={order.id}
       data-etapa={order.status}
       onClick={() => onOpen(order)}
+      onContextMenu={menu.noPedido(order)}
       className={`group relative bg-white rounded-[1.15rem] p-4 border border-black/5 cursor-pointer select-none transition-[box-shadow,border-color,transform] duration-200 hover:border-brand-300 ${
         dragging ? 'shadow-2xl shadow-brand-900/20 ring-2 ring-brand-400 rotate-2 scale-[1.03]' : 'shadow-sm'
       }`}
@@ -46,7 +49,10 @@ function OrderCard({ order, dragging, onOpen, onAvancar, grande }) {
             <Paperclip size={12} strokeWidth={1.7} /> {order.attachments_count}
           </span>
         )}
-        {entrega && <span className={`selo ml-auto ${TOM_PRAZO[entrega.tom]}`}>{entrega.texto}</span>}
+        <span className="ml-auto flex items-center gap-0.5 -mr-2 -my-1">
+          {entrega && <span className={`selo ${TOM_PRAZO[entrega.tom]}`}>{entrega.texto}</span>}
+          <BotaoMenu pedido={order} onClick={menu.noBotao(order)} className="!w-7 !h-7" />
+        </span>
       </div>
 
       <p className="mt-2 text-[15px] font-bold leading-snug text-brand-950 [overflow-wrap:anywhere]">{order.customer_name}</p>
@@ -59,6 +65,7 @@ function OrderCard({ order, dragging, onOpen, onAvancar, grande }) {
         </p>
       )}
       {order.description && <p className="mt-1.5 text-[13px] leading-relaxed text-slate-500 line-clamp-2">{order.description}</p>}
+      {espera && <p className="mt-2 text-[13px] text-flame-600">{espera}</p>}
       {order.status === 'pronto' && order.pickup_code && (
         <p className="mt-2 text-[13px] text-slate-600">Retirada com o código <span className="font-mono text-brand-950">{order.pickup_code}</span></p>
       )}

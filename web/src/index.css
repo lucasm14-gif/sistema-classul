@@ -913,6 +913,324 @@ select:focus-visible {
   }
 }
 
+/* ------------------------------ Avisos com "Desfazer" ----------------------- */
+
+.aviso {
+  animation: avisoEntra 0.3s var(--ease-out);
+}
+@keyframes avisoEntra {
+  from {
+    transform: translateY(-16px);
+    opacity: 0;
+  }
+}
+.aviso-acao {
+  background: rgb(255 255 255 / 0.16);
+  transition: background-color 0.2s;
+}
+.aviso-acao:hover {
+  background: rgb(255 255 255 / 0.28);
+}
+.dark .aviso-acao {
+  background: rgb(0 0 0 / 0.1);
+}
+.dark .aviso-acao:hover {
+  background: rgb(0 0 0 / 0.18);
+}
+/* Quanto tempo ainda dá para desfazer. */
+.aviso-tempo {
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: currentColor;
+  opacity: 0.35;
+  transform-origin: left;
+  animation: avisoTempo linear both;
+}
+@keyframes avisoTempo {
+  to {
+    transform: scaleX(0);
+  }
+}
+
+/* ------------------------------ Menu rápido do pedido ----------------------- */
+
+.menu {
+  position: fixed;
+  z-index: 45;
+  width: 19.75rem;
+  max-height: calc(100dvh - 1.25rem);
+  overflow-y: auto;
+  padding: 0.5rem;
+  border: 1px solid var(--hairline);
+  border-radius: 1.35rem;
+  background: var(--surface);
+  box-shadow: 0 24px 60px -18px rgb(0 0 0 / 0.38), 0 2px 8px -4px rgb(0 0 0 / 0.18);
+  outline: none !important;
+  animation: menuEntra 0.18s var(--ease-out);
+}
+.dark .menu {
+  background: #1b1b1e;
+  box-shadow: 0 24px 60px -12px rgb(0 0 0 / 0.8), inset 0 1px 0 rgb(255 255 255 / 0.06);
+}
+@keyframes menuEntra {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+.menu.folha {
+  position: static;
+  width: 100%;
+  max-height: 88dvh;
+  padding: 0.9rem 0.9rem calc(0.9rem + env(safe-area-inset-bottom));
+  border-radius: 1.75rem 1.75rem 0 0;
+  animation: folhaSobe 0.28s var(--ease-out);
+}
+@keyframes folhaSobe {
+  from {
+    transform: translateY(40%);
+    opacity: 0;
+  }
+}
+.menu-rotulo {
+  padding: 0.7rem 0.6rem 0.35rem;
+  font-size: 0.72rem;
+  color: var(--color-slate-500);
+}
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  width: 100%;
+  min-height: 2.25rem;
+  padding: 0 0.65rem;
+  border-radius: 0.8rem;
+  text-align: left;
+  font-size: 0.82rem;
+  color: var(--color-slate-700);
+}
+.menu-item > svg {
+  flex: none;
+  color: var(--color-slate-500);
+}
+.menu-item:is(:hover, :focus-visible) {
+  background: rgb(128 128 128 / 0.13);
+  color: var(--color-brand-950);
+  outline: none;
+}
+.menu-etapa,
+.menu-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  font-size: 0.74rem;
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--color-slate-600);
+}
+.menu-etapa {
+  min-height: 2rem;
+  border-radius: 0.7rem;
+}
+.menu-chip {
+  flex: 1 1 auto;
+  min-height: 1.95rem;
+  padding: 0 0.45rem;
+  border: 1px solid rgb(128 128 128 / 0.24);
+  border-radius: 999px;
+}
+:is(.menu-etapa, .menu-chip):hover {
+  color: var(--color-brand-950);
+  border-color: var(--color-brand-400);
+}
+.menu-etapa[aria-checked='true'] {
+  background: var(--surface);
+  color: var(--color-brand-950);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.14);
+}
+.dark .menu [role='group'] > .menu-etapa[aria-checked='true'] {
+  background: rgb(255 255 255 / 0.14);
+  box-shadow: none;
+}
+.menu-chip[aria-checked='true'] {
+  background: var(--ink);
+  border-color: transparent;
+  color: var(--surface);
+}
+.folha :is(.menu-item, .menu-etapa, .menu-chip) {
+  min-height: 2.75rem;
+  font-size: 0.85rem;
+}
+@media (max-width: 767px) {
+  .folha .menu-etapa {
+    font-size: 0.74rem;
+  }
+}
+
+.tecla {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.3rem;
+  height: 1.3rem;
+  padding: 0 0.35rem;
+  border: 1px solid rgb(128 128 128 / 0.3);
+  border-radius: 0.42rem;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  line-height: 1;
+  color: inherit;
+}
+
+/* ------------------------------ Agenda de entregas -------------------------- */
+
+.agenda-semana {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr)) repeat(2, minmax(0, 0.72fr));
+}
+.agenda-dia {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0.35rem;
+  border-left: 1px solid var(--hairline);
+}
+.agenda-dia:first-child {
+  border-left: 0;
+}
+.agenda-dia.folga {
+  background: rgb(128 128 128 / 0.045);
+}
+.agenda-dia.passou .agenda-num {
+  color: var(--color-slate-400);
+}
+.agenda-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.6rem;
+  height: 1.6rem;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-slate-700);
+}
+.agenda-num.hoje {
+  background: var(--ink);
+  color: var(--surface);
+  font-weight: 600;
+}
+/* Quanto o dia está cheio, comparado com o mais cheio do período. */
+.agenda-carga {
+  width: 1.9rem;
+  height: 3px;
+  margin-left: 0.25rem;
+  border-radius: 9px;
+  overflow: hidden;
+  background: rgb(128 128 128 / 0.2);
+}
+.agenda-carga > i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--ink);
+  transform-origin: left;
+  transition: transform 0.4s var(--ease-out);
+}
+.agenda-ficha {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.34rem 0.5rem;
+  border: 1px solid var(--hairline);
+  border-radius: 0.7rem;
+  background: var(--color-slate-50);
+  font-size: 0.76rem;
+  line-height: 1.25;
+  color: var(--color-brand-950);
+  cursor: grab;
+  transition: border-color 0.2s, box-shadow 0.2s, transform 0.2s var(--ease-out);
+}
+.agenda-ficha:hover {
+  border-color: var(--color-brand-300);
+}
+.agenda-ficha.feita {
+  background: none;
+  color: var(--color-slate-500);
+  cursor: pointer;
+}
+.agenda-ficha.pega {
+  background: var(--surface);
+  box-shadow: 0 16px 34px -14px rgb(0 0 0 / 0.5);
+  transform: rotate(1.5deg) scale(1.03);
+}
+.agenda-alvo {
+  background: rgb(98 187 70 / 0.14);
+  box-shadow: inset 0 0 0 1.5px rgb(98 187 70 / 0.55);
+}
+
+/* ------------------------------ Dobra e linha do tempo ---------------------- */
+
+/* Item resolvido: confirma e depois se recolhe, sem a lista dar um salto. */
+.dobra {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 1fr;
+  transition: grid-template-rows 0.32s var(--ease-out), opacity 0.25s;
+}
+.dobra > div {
+  min-height: 0;
+}
+.dobra.fechada {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+.dobra.fechada > div {
+  overflow: hidden;
+}
+.dobra.confirmada {
+  animation: recolhe 0.34s 0.95s var(--ease-out) forwards;
+}
+.dobra.confirmada > div {
+  overflow: hidden;
+}
+@keyframes recolhe {
+  to {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+
+.linha-tempo > li {
+  position: relative;
+  padding: 0 0 0.95rem 1.35rem;
+}
+.linha-tempo > li::before {
+  content: '';
+  position: absolute;
+  left: 3.5px;
+  top: 0.9rem;
+  bottom: -0.25rem;
+  width: 1px;
+  background: rgb(128 128 128 / 0.28);
+}
+.linha-tempo > li:last-child {
+  padding-bottom: 0.25rem;
+}
+.linha-tempo > li:last-child::before {
+  display: none;
+}
+.linha-tempo .ponto {
+  position: absolute;
+  left: 0;
+  top: 0.38rem;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+}
+
 /* ------------------------------ Perguntas (confirmar.js) -------------------- */
 
 .pergunta {

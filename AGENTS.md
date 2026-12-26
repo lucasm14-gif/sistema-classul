@@ -39,10 +39,11 @@ WhatsApp Web ──(extensão Chrome)──▶ Sistema (Vercel: React + API serv
 | Pasta | O que é |
 |---|---|
 | `api/index.js` | App Express único, exportado como função serverless da Vercel. Todas as rotas `/api/*`. |
-| `lib/` | Lógica do backend: `db.js` (Postgres + `ensureSchema`, migrações com `ADD COLUMN IF NOT EXISTS`), `orders.js`, `whatsapp.js` (Evolution), `google.js` (Drive), `hermes*.js` (bot), `atendimento.js`, `quotes.js` (orçamento PDF), `plates.js`, `pluggy.js` (finanças), `study*.js`/`ideal.js` (área Ideal), `emails.js` (caixa @classul.com.br por SSH com a ponte `tools/email/ponte.py`, que roda na hospedagem; as mensagens não vão para o banco), `nfe/` (notas fiscais). |
+| `lib/` | Lógica do backend: `db.js` (Postgres + `ensureSchema`, migrações com `ADD COLUMN IF NOT EXISTS`), `orders.js`, `historico.js` (tudo o que muda um pedido vira evento em `order_events`, com autor), `novidades.js` (o cartão "Enquanto você esteve fora"), `whatsapp.js` (Evolution), `google.js` (Drive), `hermes*.js` (bot), `atendimento.js`, `quotes.js` (orçamento PDF), `plates.js`, `pluggy.js` (finanças), `study*.js`/`ideal.js` (área Ideal), `emails.js` (caixa @classul.com.br por SSH com a ponte `tools/email/ponte.py`, que roda na hospedagem; as mensagens não vão para o banco), `nfe/` (notas fiscais). |
 | `web/` | Frontend React 19 + Vite + Tailwind v4. Abas em `web/src/components/*.jsx`, chamadas à API em `web/src/api.js`. |
 | `web/src/rota.js` | Endereço das telas: `#aba/visão/item` (ex.: `#atendimento/fila/agente-12`, `#board/lista/sem-data`). Use `irPara()` e `useRota()`. |
 | `web/src/ui.jsx`, `index.css`, `confirmar.js` | Peças comuns: `Segmento`, `Abertura`, `Vazio`; classes `.cartao .btn .campo .rotulo .selo .opcao`; `confirmar()`/`perguntar()` no lugar de `confirm`/`prompt`. |
+| `web/src/acoesPedido.js`, `components/MenuPedido.jsx` | As ações de um pedido (mover, remarcar, pagar, arquivar), com "Desfazer", em um lugar só: quadro, lista, agenda, Hoje e busca (⌘K) usam as mesmas. |
 | `web/src/components/interativos.jsx` | Peças inspiradas no React Bits, sem biblioteca: `Rolagem` (algarismos), `Mostrador`, `Recorte` (período na linha do tempo), `seguirLuz` + classe `.luz`, `useReordenar`. |
 | `web/src/ideal/study/` | App de estudos (chinês HSK 1 + ENEM), dentro da área Ideal. Vocabulário, histórias e baralhos em `dados/`; figuras em SVG das palavras (`dados/figuras.js`) e das cartas do ENEM (`dados/figurasEnem.js`, frente sem a resposta); tons pela voz em `voz.js`; aulas e correções vêm do Hermes (`lib/study.js`). O app do iPhone usa a mesma API (`/api/ideal/phone/study/*`): campos existentes não mudam de tipo. |
 | `extension/` | Extensão Chrome MV3 para o WhatsApp Web (React sob demanda). Versão em `extension/public/manifest.json`. |
@@ -81,7 +82,8 @@ Deploy: `vercel.json` → build `cd web && npm install && npm run build`, saída
   Cada impressão vai para a tabela `mimaki_impressoes` (só dados e miniatura, nunca a arte). Quem anota é a tela que mandou
   imprimir (`web/src/mimakiHistorico.js`), com fila no navegador; a rota aceita repetição e não reabre o que já terminou.
   Imprime **de verdade**: nunca teste contra a máquina sem o Lucas por perto.
-- Cores da marca: verde `#62bb46`, vermelho `#ee3b33`, amarelo `#ffd600`. Fonte Plus Jakarta Sans.
+- **Visual e comportamento das telas: leia o [DESIGN.md](DESIGN.md) antes de criar ou mudar uma tela.**
+- Cores da marca (site e peças): verde `#62bb46`, vermelho `#ee3b33`, amarelo `#ffd600`, fonte Plus Jakarta Sans. O sistema por dentro é preto no branco, com Geist.
 
 ## Acesso do Muse ao sistema em produção (API)
 
@@ -111,6 +113,7 @@ Testes (sem rede, banco em memória):
 ```bash
 node smoke-test.mjs
 node smoke-test-quotes.mjs   # etc.
+node smoke-test-historico.mjs   # histórico do pedido, novidades, agenda e Desfazer
 node smoke-test-study-web.mjs   # estudos: vocabulário, tons e textos (sem banco)
 ```
 

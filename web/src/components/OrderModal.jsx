@@ -11,14 +11,14 @@ import {
   CASE_PRODUCT,
   SIZED_PRODUCTS,
   COLUMNS,
-  PAYMENT_STATUSES,
-  addDaysISO,
-  todayISO
+  PAYMENT_STATUSES
 } from '../constants';
-import { podeMover } from '../acoesPedido';
+import { DATAS_RAPIDAS, podeMover } from '../acoesPedido';
 import { confirmar } from '../confirmar';
-import { imprimirFicha, resumoProduto, somaDiasUteis } from '../pedidos';
+import { imprimirFicha, resumoProduto } from '../pedidos';
+import { lembrar } from '../recentes';
 import { openWhatsApp } from '../whatsapp';
+import HistoricoPedido from './HistoricoPedido';
 import { useToast } from './Toast';
 
 const formatDateTime = (value) => {
@@ -71,13 +71,6 @@ const mudancas = (inicial, form) => {
   return Object.fromEntries(Object.entries(paraEnviar(form)).filter(([k, v]) => (v || '') !== (antes[k] || '')));
 };
 
-const PRAZOS = [
-  ['Hoje', () => todayISO()],
-  ['Amanhã', () => addDaysISO(todayISO(), 1)],
-  ['3 dias úteis', () => somaDiasUteis(todayISO(), 3)],
-  ['5 dias úteis', () => somaDiasUteis(todayISO(), 5)]
-];
-
 // "Repetir" abre um pedido novo com os mesmos dados, sem data nem pagamento.
 export default function OrderModal(props) {
   const [modelo, setModelo] = useState(null);
@@ -90,14 +83,15 @@ function PedidoAberto({ order, modelo, onClose, onSaved, onMoved, onDeleted, onA
   const toast = useToast();
   const [inicial] = useState(() => {
     const base = Object.fromEntries(Object.entries(order || modelo || {}).filter(([, v]) => v !== null && v !== undefined));
-    return modelo ? { ...emptyForm, ...base, due_date: '', pickup_time: '', payment_status: 'pendente' } : { ...emptyForm, ...base };
+    // cópia de outro pedido: sem data nem pagamento. Modelo da agenda ou da fila: vale o que veio.
+    return modelo?.id ? { ...emptyForm, ...base, due_date: '', pickup_time: '', payment_status: 'pendente' } : { ...emptyForm, ...base };
   });
   const [form, setForm] = useState(inicial);
   const [status, setStatus] = useState(order?.status);
   const [movendo, setMovendo] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const [messages, setMessages] = useState([]);
+  const [versao, setVersao] = useState(0); // o histórico se atualiza quando algo muda aqui dentro
   const [clients, setClients] = useState([]);
   const [attachments, setAttachments] = useState([]);
   const [comments, setComments] = useState([]);
@@ -109,10 +103,10 @@ function PedidoAberto({ order, modelo, onClose, onSaved, onMoved, onDeleted, onA
 
   useEffect(() => {
     if (!order) return;
+    lembrar('pedido', order.id);
     api
       .getOrder(order.id)
       .then((full) => {
-        setMessages(full.messages || []);
         setAttachments(full.attachments || []);
         setComments(full.comments || []);
       })
@@ -193,6 +187,7 @@ function PedidoAberto({ order, modelo, onClose, onSaved, onMoved, onDeleted, onA
     try {
       const resultado = await api.moveOrder(order.id, col.id);
       setStatus(col.id);
+      setVersao((v) => v + 1);
       if (onMoved) onMoved(resultado);
       else toast(`Pedido ${order.order_number} movido para ${col.title}.`, 'success');
     } catch (err) {
@@ -244,6 +239,7 @@ function PedidoAberto({ order, modelo, onClose, onSaved, onMoved, onDeleted, onA
       const { notification } = await api.notifyOrder(order.id, status);
       if (notification?.sent) {
         toast(`WhatsApp reenviado para o cliente do pedido ${order.order_number}.`, 'success');
+        setVersao((v) => v + 1);
       } else {
         toast(notification?.error || notification?.reason || 'Não foi possível enviar.', notification?.error ? 'error' : 'info', 7000);
       }
@@ -281,6 +277,7 @@ function PedidoAberto({ order, modelo, onClose, onSaved, onMoved, onDeleted, onA
       const uploaded = await up.json();
       const attachment = await api.registerAttachment(order.id, uploaded.id, category);
       setAttachments((prev) => [attachment, ...prev]);
+      setVersao((v) => v + 1);
     } catch (err) {
       if (!onAuthError(err)) setError(err.message);
     } finally {
@@ -295,6 +292,7 @@ function PedidoAberto({ order, modelo, onClose, onSaved, onMoved, onDeleted, onA
     try {
       await api.deleteAttachment(attachment.id);
       setAttachments((prev) => prev.filter((a) => a.id !== attachment.id));
+      setVersao((v) => v + 1);
     } catch (err) {
       if (!onAuthError(err)) setError(err.message);
     }
@@ -331,7 +329,7 @@ function PedidoAberto({ order, modelo, onClose, onSaved, onMoved, onDeleted, onA
     <div className="grid sm:grid-cols-2 gap-x-3 gap-y-5 content-start">
       <label>
         <span className="rotulo">Cliente</span>
-        <input {...campo('customer_name', { onChange: isNew ? setCustomerName : set('customer_name') })} autoFocus={isNew && !modelo} placeholder="Nome da pessoa ou empresa" list={isNew ? 'clients-datalist' : undefined} />
+        <input {...campo('customer_name', { onChange: isNew ? setCustomerName : set('customer_name') })} autoFocus={isNew && !modelo?.customer_name} placeholder="Nome da pessoa ou empresa" list={isNew ? 'clients-datalist' : undefined} />
         {isNew && <datalist id="clients-datalist">{clients.map((c) => <option key={c.id} value={c.name} />)}</datalist>}
       </label>
       <label>
@@ -348,7 +346,7 @@ function PedidoAberto({ order, modelo, onClose, onSaved, onMoved, onDeleted, onA
         <input type="time" {...campo('pickup_time')} />
       </label>
       <div className="sm:col-span-2 -mt-3.5 flex flex-wrap gap-1" role="group" aria-label="Atalhos da data de entrega">
-        {PRAZOS.map(([nome, data]) => (
+        {DATAS_RAPIDAS.map(([nome, data]) => (
           <button
             key={nome}
             type="button"
@@ -464,32 +462,9 @@ function PedidoAberto({ order, modelo, onClose, onSaved, onMoved, onDeleted, onA
         </div>
       </section>
 
-      <section aria-labelledby="pedido-whats">
-        <h3 id="pedido-whats" className="text-[15px] font-bold text-brand-950">Avisos no WhatsApp</h3>
-        {messages.length === 0 ? (
-          <p className="mt-1.5 text-[13px] text-slate-500">Nenhum aviso enviado. Eles saem quando o pedido vai para Pronto ou Entregue.</p>
-        ) : (
-          <ul className="mt-3 grid gap-3.5">
-            {messages.map((m) => (
-              <li key={m.id}>
-                <p className="flex items-center gap-2 text-xs text-slate-500">
-                  <span className={`selo ${m.success ? 'verde' : 'vermelho'}`}>{m.success ? 'Enviado' : 'Falhou'}</span>
-                  {COLUMNS.find((c) => c.id === m.status_trigger)?.title || m.status_trigger}
-                  <span className="ml-auto">{formatDateTime(m.created_at)}</span>
-                </p>
-                <p className={`mt-1 text-[13px] leading-relaxed ${m.success ? 'text-slate-600 line-clamp-2 whitespace-pre-line' : 'text-flame-600'}`}>{m.success ? m.body : m.error}</p>
-              </li>
-            ))}
-          </ul>
-        )}
+      <HistoricoPedido pedidoId={order.id} versao={versao}>
         {(status === 'pronto' || status === 'entregue') && <button type="button" onClick={resend} className="btn btn-claro btn-p mt-3">Reenviar o aviso desta etapa</button>}
-      </section>
-
-      {(order.created_by || order.updated_by) && (
-        <p className="text-xs text-slate-500">
-          {[order.created_by && `Criado por ${order.created_by}`, order.updated_by && order.updated_by !== order.created_by && `alterado por ${order.updated_by}`].filter(Boolean).join(', ')}
-        </p>
-      )}
+      </HistoricoPedido>
     </div>
   );
 
@@ -506,7 +481,7 @@ function PedidoAberto({ order, modelo, onClose, onSaved, onMoved, onDeleted, onA
           <div className="flex-1 min-w-0">
             <h2 className="text-[22px] leading-tight text-brand-950 truncate">{isNew ? 'Novo pedido' : form.customer_name || order.customer_name}</h2>
             <p className="mt-0.5 text-[13px] text-slate-500 truncate">
-              {isNew ? (modelo?.order_number ? `Cópia do ${modelo.order_number}, sem data nem pagamento` : modelo ? 'Dados do contato já preenchidos' : 'Entra em Novo no quadro') : [order.order_number, resumoProduto(form), Boolean(order.archived) && 'arquivado'].filter(Boolean).join(' · ')}
+              {isNew ? (modelo?.order_number ? `Cópia do ${modelo.order_number}, sem data nem pagamento` : modelo?.customer_name ? 'Dados do contato já preenchidos' : 'Entra em Novo no quadro') : [order.order_number, resumoProduto(form), Boolean(order.archived) && 'arquivado'].filter(Boolean).join(' · ')}
             </p>
           </div>
           {!isNew && order.pickup_code && (

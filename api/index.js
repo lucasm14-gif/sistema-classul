@@ -38,9 +38,12 @@ import {
   createOrder,
   updateOrderFields,
   moveOrderStatus,
+  arquivarPedido,
   dayKeySP,
   OrderError
 } from '../lib/orders.js';
+import { historicoDoPedido, registrar } from '../lib/historico.js';
+import { marcarVisto, novidades } from '../lib/novidades.js';
 import { TOOLS, toolsFor, runTool, isPrivateTool, forwardIncomingToHermes } from '../lib/hermes.js';
 import { resolverArquivo } from '../lib/hermes-acesso.js';
 import { saveSnapshot, readSnapshot, checkSyncKey, newSyncKey, IdealError, addAction, cancelAction, pendingForPhone, ackActions } from '../lib/ideal.js';
@@ -671,9 +674,13 @@ app.post('/api/orders/:id/notify', h(async (req, res) => {
 app.patch('/api/orders/:id/archive', h(async (req, res) => {
   const order = await getOrder(req.params.id);
   if (!order) return res.status(404).json({ error: 'Pedido não encontrado.' });
-  const archived = req.body?.archived ? 1 : 0;
-  await q('UPDATE orders SET archived = $1, updated_at = now() WHERE id = $2', [archived, order.id]);
-  res.json(serializeOrder(await getOrder(order.id)));
+  res.json(await arquivarPedido(order, Boolean(req.body?.archived), currentUser(req)));
+}));
+
+app.get('/api/orders/:id/historico', h(async (req, res) => {
+  const order = await getOrder(req.params.id);
+  if (!order) return res.status(404).json({ error: 'Pedido não encontrado.' });
+  res.json(await historicoDoPedido(order));
 }));
 
 app.delete('/api/orders/:id', h(async (req, res) => {
@@ -682,7 +689,10 @@ app.delete('/api/orders/:id', h(async (req, res) => {
   await q('DELETE FROM message_log WHERE order_id = $1', [order.id]);
   await q('DELETE FROM order_comments WHERE order_id = $1', [order.id]);
   await q('DELETE FROM attachments WHERE order_id = $1', [order.id]);
+  await q('DELETE FROM order_events WHERE order_id = $1', [order.id]);
   await q('DELETE FROM orders WHERE id = $1', [order.id]);
+  // fica só o registro de que ele existiu e de quem excluiu
+  await registrar(order.id, 'excluido', currentUser(req), { cliente: order.customer_name });
   res.json({ ok: true });
 }));
 
@@ -743,6 +753,7 @@ app.post('/api/orders/:id/attachments', h(async (req, res) => {
       category
     ]
   );
+  await registrar(order.id, 'arquivo', currentUser(req), { anexo: rows[0].id, nome: rows[0].name, categoria: category });
   res.status(201).json(rows[0]);
 }));
 
@@ -756,6 +767,7 @@ app.delete('/api/attachments/:id', h(async (req, res) => {
     console.error('Falha ao excluir do Drive (removendo só o registro):', err.message);
   }
   await q('DELETE FROM attachments WHERE id = $1', [attachment.id]);
+  await registrar(attachment.order_id, 'arquivo_excluido', currentUser(req), { nome: attachment.name });
   res.json({ ok: true });
 }));
 
@@ -1747,6 +1759,7 @@ app.post('/api/inbox-files/:id/attach', h(async (req, res) => {
     [order.id, file.drive_file_id, file.name, file.mime_type, file.size, file.web_view_link, category]
   );
   await q('UPDATE chat_files SET attached_order_id = $1 WHERE id = $2', [order.id, file.id]);
+  await registrar(order.id, 'arquivo', currentUser(req), { anexo: created[0].id, nome: file.name, categoria: category });
   res.status(201).json(created[0]);
 }));
 
@@ -1766,6 +1779,10 @@ app.delete('/api/inbox-files/:id', h(async (req, res) => {
 
 // O que está esperando uma pessoa (tela Hoje, fila do Atendimento e avisos do menu). Só lê.
 app.get('/api/painel', h(async (req, res) => res.json(await painel())));
+
+// O que os outros fizeram desde o último "Ok, vi" desta pessoa.
+app.get('/api/novidades', h(async (req, res) => res.json(await novidades({ usuario: currentUser(req), visto: req.query.visto }))));
+app.put('/api/novidades/visto', h(async (req, res) => res.json(await marcarVisto(currentUser(req), req.body?.ate))));
 
 app.get('/api/suggestions', h(async (req, res) => {
   const status = req.query.status === 'todas' ? null : req.query.status || 'pendente';
@@ -1841,9 +1858,10 @@ app.post('/api/suggestions/:id/accept', h(async (req, res) => {
     const order = await getOrder(suggestion.order_id);
     if (!order) return res.status(404).json({ error: 'O pedido dessa sugestão não existe mais.' });
     await q(
-      "UPDATE orders SET status = 'producao', delivered_at = NULL, updated_at = now(), updated_by = $2 WHERE id = $1",
+      "UPDATE orders SET status = 'producao', delivered_at = NULL, etapa_desde = now(), updated_at = now(), updated_by = $2 WHERE id = $1",
       [order.id, user]
     );
+    if (order.status !== 'producao') await registrar(order.id, 'etapa', user, { de: order.status, para: 'producao' });
     await q(
       'INSERT INTO order_comments (order_id, author, body) VALUES ($1, $2, $3)',
       [order.id, user, `Arte aprovada pelo cliente no WhatsApp.${data.evidencia ? `\n"${data.evidencia}"` : ''}`]

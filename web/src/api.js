@@ -221,6 +221,9 @@ export const faturamentoApi = {
 
 export const api = {
   painel: () => request('/api/painel'),
+  novidades: (visto = '') => request(`/api/novidades${visto ? `?visto=${encodeURIComponent(visto)}` : ''}`),
+  novidadesVistas: (ate) => request('/api/novidades/visto', { method: 'PUT', body: json({ ate }) }),
+  historico: (id) => request(`/api/orders/${id}/historico`),
   listChats: () => request('/api/chats'),
   listOrders: (archived = false) => request(`/api/orders${archived ? '?archived=1' : ''}`),
   getOrder: (id) => request(`/api/orders/${id}`),

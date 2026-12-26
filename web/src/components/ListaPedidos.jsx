@@ -4,8 +4,9 @@ import { api } from '../api';
 import { etapaDe, proximaEtapa } from '../acoesPedido';
 import { confirmar } from '../confirmar';
 import { addDaysISO, formatBRL, parseBRL, todayISO } from '../constants';
-import { atrasado, prazo, quitado, resumoProduto } from '../pedidos';
+import { atrasado, prazo, quitado, resumoProduto, textoParado } from '../pedidos';
 import { Vazio } from '../ui';
+import { BotaoMenu } from './MenuPedido';
 import { Selos, TOM_PRAZO } from './OrderCard';
 
 const reais = (lista) => formatBRL(lista.reduce((s, o) => s + parseBRL(o.value), 0).toFixed(2).replace('.', ','));
@@ -40,7 +41,7 @@ function Marca({ marcado, parcial = false, onTrocar, rotulo }) {
 
 // Os pedidos em linhas, por prazo, com ações em vários de uma vez. Pronto e Entregue ficam
 // de fora do lote de propósito: cada um pode mandar WhatsApp para o cliente.
-export default function ListaPedidos({ pedidos, carregando, filtrando, emAndamento, onAbrir, onAvancar, onLote, onArquivar }) {
+export default function ListaPedidos({ pedidos, carregando, filtrando, emAndamento, menu, onAbrir, onAvancar, onLote, onArquivar }) {
   const [marcados, setMarcados] = useState(() => new Set());
   const blocos = useMemo(
     () =>
@@ -61,8 +62,8 @@ export default function ListaPedidos({ pedidos, carregando, filtrando, emAndamen
       return n;
     });
   const limpar = () => setMarcados(new Set());
-  const lote = async (lista, fazer, aviso) => {
-    if (await onLote(lista, fazer, aviso)) limpar();
+  const lote = async (lista, fazer, aviso, voltar) => {
+    if (await onLote(lista, fazer, aviso, voltar)) limpar();
   };
   const arquivar = async () => {
     const abertos = selecao.filter((o) => o.status !== 'entregue').length;
@@ -100,12 +101,12 @@ export default function ListaPedidos({ pedidos, carregando, filtrando, emAndamen
                   const p = prazo(o);
                   const etapa = etapaDe(o.status);
                   return (
-                    <li key={o.id} data-pedido={o.id} data-etapa={o.status} className={`flex items-center pl-1.5 pr-3 transition-colors ${marcados.has(o.id) ? 'bg-brand-50' : 'hover:bg-black/[0.02]'}`}>
+                    <li key={o.id} data-pedido={o.id} data-etapa={o.status} onContextMenu={menu.noPedido(o)} className={`flex items-center pl-1.5 pr-3 transition-colors ${marcados.has(o.id) ? 'bg-brand-50' : 'hover:bg-black/[0.02]'}`}>
                       <Marca marcado={marcados.has(o.id)} onTrocar={() => trocar([o.id], !marcados.has(o.id))} rotulo={`Marcar o pedido de ${o.customer_name}`} />
                       <button onClick={() => onAbrir(o)} className="flex-1 min-w-0 py-2.5 pr-3 text-left grid gap-x-4 gap-y-1 items-center grid-cols-[minmax(0,1fr)_auto] lg:grid-cols-[minmax(0,1fr)_9rem_9rem_7rem_7.5rem]">
                         <span className="min-w-0">
                           <span className="block text-[15px] font-bold text-brand-950 truncate">{o.customer_name}</span>
-                          <span className="block text-[13px] text-slate-500 truncate">{[o.order_number, resumoProduto(o)].filter(Boolean).join(' · ')}</span>
+                          <span className="block text-[13px] text-slate-500 truncate">{[o.order_number, resumoProduto(o), textoParado(o)].filter(Boolean).join(' · ')}</span>
                         </span>
                         <span className="hidden lg:flex items-center gap-2 text-[13px] text-slate-600"><i className={`w-2 h-2 rounded-full ${etapa.color}`} /> {etapa.title}</span>
                         <span className="justify-self-end lg:justify-self-start">{p && <span className={`selo ${TOM_PRAZO[p.tom]}`}>{p.texto}</span>}</span>
@@ -117,6 +118,7 @@ export default function ListaPedidos({ pedidos, carregando, filtrando, emAndamen
                           {proxima.title} <ArrowRight size={13} />
                         </button>
                       )}
+                      <BotaoMenu pedido={o} onClick={menu.noBotao(o)} className="!w-9 !h-9 ml-0.5" />
                     </li>
                   );
                 })}
@@ -133,7 +135,7 @@ export default function ListaPedidos({ pedidos, carregando, filtrando, emAndamen
           </p>
           <fieldset disabled={Boolean(emAndamento)} className="contents">
             {novos.length > 0 && (
-              <button onClick={() => lote(novos, (o) => api.moveOrder(o.id, 'producao').then((r) => r.order), (n) => `${contar(n)} em produção.`)} className="btn btn-claro btn-p">Mandar para produção</button>
+              <button onClick={() => lote(novos, (o) => api.moveOrder(o.id, 'producao').then((r) => r.order), (n) => `${contar(n)} em produção.`, (o) => api.moveOrder(o.id, 'novo').then((r) => r.order))} className="btn btn-claro btn-p">Mandar para produção</button>
             )}
             <label className="btn btn-claro btn-p relative overflow-hidden">
               Nova data
@@ -142,14 +144,14 @@ export default function ListaPedidos({ pedidos, carregando, filtrando, emAndamen
                 min={todayISO()}
                 aria-label="Nova data de entrega"
                 onClick={(e) => e.currentTarget.showPicker?.()}
-                onChange={(e) => e.target.value && lote(selecao, (o) => api.updateOrder(o.id, { due_date: e.target.value }), (n) => `Data nova em ${contar(n)}.`)}
+                onChange={(e) => e.target.value && lote(selecao, (o) => api.updateOrder(o.id, { due_date: e.target.value }), (n) => `Data nova em ${contar(n)}.`, (o) => api.updateOrder(o.id, { due_date: o.due_date || '' }))}
                 className="absolute inset-0 opacity-0 cursor-pointer"
               />
             </label>
             {devendo.length > 0 && (
               <button
                 onClick={async () => {
-                  if (await confirmar(`Marcar ${contar(devendo.length)} como pago?\n\nSoma ${reais(devendo)}.`, { acao: 'Marcar como pago' })) lote(devendo, (o) => api.updateOrder(o.id, { payment_status: 'pago' }), (n) => `${contar(n)} como pago.`);
+                  if (await confirmar(`Marcar ${contar(devendo.length)} como pago?\n\nSoma ${reais(devendo)}.`, { acao: 'Marcar como pago' })) lote(devendo, (o) => api.updateOrder(o.id, { payment_status: 'pago' }), (n) => `${contar(n)} como pago.`, (o) => api.updateOrder(o.id, { payment_status: o.payment_status || 'pendente' }));
                 }}
                 className="btn btn-claro btn-p"
               >

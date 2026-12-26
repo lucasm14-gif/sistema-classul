@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft } from 'lucide-react';
+import { flushSync } from 'react-dom';
+import { ArrowLeft, ChevronRight, SlidersHorizontal } from 'lucide-react';
 import { agentesApi } from '../api';
 import { confirmar } from '../confirmar';
 import { atualizarPainel } from '../painel';
 import { irPara } from '../rota';
-import { Chave, Vazio } from '../ui';
+import { Vazio } from '../ui';
 import { useTelaEstreita } from '../useCelular';
 import { usePolling } from '../usePolling';
+import Autonomia, { situacao } from './Autonomia';
 import { Anexo, Bolha, Escrever, Rolagem, hora } from './conversa';
 import { useToast } from './Toast';
 
@@ -128,13 +130,17 @@ export default function Agentes({ item: aberto, onAuthError }) {
   useEffect(() => atualizarPainel, []);
 
   const agentes = dados?.agentes || [];
+  const autonomia = aberto === 'autonomia';
   const atual = agentes.find((a) => a.slug === aberto) || (!aberto && !estreita && (agentes.find((a) => a.esperando_lucas) || agentes[0])) || null;
 
   const mudar = async (fazer, aviso) => {
     setMudando(true);
     try {
       await fazer();
-      await load();
+      const novos = await agentesApi.listar();
+      // o item desliza de uma coluna para a outra
+      if (document.startViewTransition) document.startViewTransition(() => flushSync(() => setDados(novos)));
+      else setDados(novos);
       toast(aviso, 'success');
     } catch (err) {
       if (!onAuthError(err)) toast(err.message, 'error');
@@ -154,7 +160,7 @@ export default function Agentes({ item: aberto, onAuthError }) {
 
   return (
     <div className="cartao h-full overflow-hidden lg:grid lg:grid-cols-[minmax(17rem,22rem)_minmax(0,1fr)]">
-      <aside className={`${atual ? 'hidden lg:flex' : 'flex'} h-full min-h-0 flex-col lg:border-r border-black/5`}>
+      <aside className={`${atual || autonomia ? 'hidden lg:flex' : 'flex'} h-full min-h-0 flex-col lg:border-r border-black/5`}>
         <ul className="flex-1 min-h-0 overflow-y-auto px-2 py-3">
           {agentes.map((a) => {
             const sel = atual?.slug === a.slug;
@@ -181,16 +187,19 @@ export default function Agentes({ item: aberto, onAuthError }) {
         </ul>
         {dados && (
           <div className="shrink-0 border-t border-black/5 p-2">
-            <Chave ligado={dados.arte_automatica} onTrocar={trocarFase} disabled={mudando} titulo="Arte direto ao cliente">
-              {dados.arte_automatica ? 'Ligado: não passa por você' : 'Desligado: você aprova antes'}
-            </Chave>
-            <Chave ligado={dados.arte_pelo_mac} onTrocar={trocarMac} disabled={mudando} titulo="Arte feita no Mac">
-              {dados.arte_pelo_mac ? 'Ligado: o Hermes manda a ficha' : 'Desligado: o Claude do Hermes faz'}
-            </Chave>
+            <button onClick={() => irPara('atendimento/hermes/autonomia', { trocar: !estreita })} aria-current={autonomia ? 'true' : undefined} className={`w-full flex items-center gap-3 rounded-2xl px-3.5 py-3 text-left transition-colors ${autonomia ? 'bg-brand-50' : 'hover:bg-black/[0.025]'}`}>
+              <SlidersHorizontal size={17} strokeWidth={1.7} className="shrink-0 text-slate-500" />
+              <span className="flex-1 min-w-0">
+                <span className="block text-[15px] font-bold text-brand-950">O que anda sozinho</span>
+                <span className="block text-[13px] text-slate-500">{situacao(dados).sozinho.length} coisas sem você, {situacao(dados).espera.length} esperam</span>
+              </span>
+              <ChevronRight size={16} className="shrink-0 text-slate-400" />
+            </button>
           </div>
         )}
       </aside>
-      <section className={`${atual ? 'block' : 'hidden lg:block'} h-full min-h-0`}>
+      <section className={`${atual || autonomia ? 'block' : 'hidden lg:block'} h-full min-h-0`}>
+        {autonomia && dados && <Autonomia dados={dados} ocupado={mudando} onTrocar={(qual) => (qual === 'mac' ? trocarMac() : trocarFase())} onVoltar={() => irPara('atendimento/hermes')} />}
         {atual && <Chat key={atual.slug} agente={atual} onVoltar={() => irPara('atendimento/hermes')} onMudou={recarregarLista} onAuthError={onAuthError} />}
       </section>
     </div>

@@ -78,6 +78,7 @@ const Ideal = PAGES.ideal;
 const NotasCelular = lazy(() => import('./components/NotasCelular'));
 
 const BuscaGeral = lazy(() => import('./components/BuscaGeral'));
+const Atalhos = lazy(() => import('./components/Atalhos'));
 const atalhoBusca = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K';
 
 // Adianta o download de uma aba (ao passar o mouse no menu, ou com o navegador ocioso).
@@ -150,6 +151,9 @@ export default function App() {
   const [busca, setBusca] = useState(false);
   const [buscaUsada, setBuscaUsada] = useState(false); // só baixa a busca no primeiro uso
   const fecharBusca = useCallback(() => setBusca(false), []);
+  const [atalhos, setAtalhos] = useState(false);
+  const abrirAtalhos = useCallback(() => setAtalhos(true), []);
+  const fecharAtalhos = useCallback(() => setAtalhos(false), []);
   const abrirBusca = useCallback(() => {
     setBuscaUsada(true);
     setBusca(true);
@@ -188,6 +192,11 @@ export default function App() {
   useEffect(() => {
     if (!authed || idealOpen) return undefined;
     const f = (e) => {
+      if (e.key === '?' && !e.target.closest?.('input, textarea, select, [contenteditable]') && !document.querySelector('[role="dialog"], [role="menu"]')) {
+        e.preventDefault();
+        abrirAtalhos();
+        return;
+      }
       if (e.key.toLowerCase() !== 'k' || !(e.metaKey || e.ctrlKey)) return;
       e.preventDefault();
       // com um pedido ou cliente aberto, a busca não pode cobrir o que está sendo digitado
@@ -196,7 +205,7 @@ export default function App() {
     };
     window.addEventListener('keydown', f);
     return () => window.removeEventListener('keydown', f);
-  }, [authed, idealOpen, busca, abrirBusca, fecharBusca]);
+  }, [authed, idealOpen, busca, abrirBusca, fecharBusca, abrirAtalhos]);
 
   // Com a tela inicial pronta e o navegador parado, busca as outras abas uma a uma:
   // a troca de aba fica instantânea sem atrasar a abertura.
@@ -430,7 +439,12 @@ export default function App() {
 
       {buscaUsada && (
         <Suspense fallback={null}>
-          <BuscaGeral aberta={busca} onFechar={fecharBusca} telas={TABS} onIr={setTab} onAuthError={handleAuthError} />
+          <BuscaGeral aberta={busca} onFechar={fecharBusca} telas={TABS} onIr={setTab} onAtalhos={abrirAtalhos} onAuthError={handleAuthError} />
+        </Suspense>
+      )}
+      {atalhos && (
+        <Suspense fallback={null}>
+          <Atalhos onFechar={fecharAtalhos} />
         </Suspense>
       )}
 

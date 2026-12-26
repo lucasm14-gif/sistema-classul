@@ -1,6 +1,6 @@
 // Regras de leitura dos pedidos usadas em mais de uma tela: prazo, filtros, busca,
 // ordem dos cards e a ficha de produção impressa.
-import { PRODUCT_SHORT, addDaysISO, describeDay, formatDateBR, formatPickupTime, todayISO } from './constants.js';
+import { PAYMENT_STATUSES, PRODUCT_SHORT, addDaysISO, describeDay, formatBRL, formatDateBR, formatPickupTime, todayISO } from './constants.js';
 
 // "José  Ávila" e "jose avila" têm que se encontrar.
 export const normalizar = (texto) =>
@@ -16,6 +16,22 @@ export const atrasado = (o) => Boolean(o.due_date) && aberto(o) && o.due_date < 
 // Entregue, pago e com nota: não falta mais nada, pode sair do quadro.
 export const resolvido = (o) => !aberto(o) && quitado(o) && Boolean(o.has_invoice);
 
+// Dias na mesma etapa quando já passou do normal; 0 quando está andando. Sem `etapa_desde`
+// (pedido antigo que ainda não mudou de etapa) só dá para saber de quem nunca saiu de Novo.
+const NORMAL = { novo: 5, producao: 6, pronto: 7 };
+export function parado(o) {
+  const desde = o.etapa_desde || (o.status === 'novo' ? o.created_at : null);
+  if (!desde || !NORMAL[o.status]) return 0;
+  const dias = Math.floor((Date.now() - new Date(desde)) / 864e5);
+  return dias >= NORMAL[o.status] ? dias : 0;
+}
+export function textoParado(o) {
+  const dias = parado(o);
+  if (!dias) return '';
+  if (o.status === 'pronto') return `Pronto há ${dias} dias, sem retirada`;
+  return o.status === 'novo' ? `Há ${dias} dias sem começar` : `Há ${dias} dias em produção`;
+}
+
 export const FILTROS = [
   { id: 'atrasados', label: 'Atrasados', teste: atrasado, alerta: true },
   { id: 'hoje', label: 'Para hoje', teste: (o) => aberto(o) && o.due_date === todayISO() },
@@ -24,6 +40,7 @@ export const FILTROS = [
     label: 'Próximos 7 dias',
     teste: (o) => aberto(o) && Boolean(o.due_date) && o.due_date >= todayISO() && o.due_date <= addDaysISO(todayISO(), 7)
   },
+  { id: 'parados', label: 'Parados', teste: (o) => parado(o) > 0 },
   { id: 'sem-data', label: 'Sem data', teste: (o) => aberto(o) && !o.due_date },
   { id: 'receber', label: 'Não quitados', teste: (o) => !quitado(o) },
   { id: 'sem-nf', label: 'Entregues sem NF', teste: (o) => !aberto(o) && !o.has_invoice }
@@ -47,6 +64,20 @@ export function prazo(o) {
 export function resumoProduto(o) {
   const produto = PRODUCT_SHORT[o.product] || o.product || (o.case_only ? 'Estojo' : '');
   return [produto, o.size, o.product_type !== 'Maquina' && o.product_type].filter(Boolean).join(' · ');
+}
+
+// Para colar numa conversa da equipe.
+export function resumoParaCopiar(o) {
+  const { rel, weekday, dayMonth } = describeDay(o.due_date);
+  return [
+    `${o.customer_name} (${o.order_number})`,
+    [o.product || (o.case_only ? 'Estojo avulso' : ''), o.size && `${o.size} cm`, o.case_color && `estojo ${o.case_color.toLowerCase()}`].filter(Boolean).join(', '),
+    o.due_date && `Entrega: ${rel ? `${rel.toLowerCase()}, ` : `${weekday.toLowerCase()}, `}${dayMonth}${o.pickup_time ? `, a partir das ${formatPickupTime(o.pickup_time)}` : ''}`,
+    o.value && `${formatBRL(o.value)}, pagamento ${(PAYMENT_STATUSES.find((p) => p.id === o.payment_status)?.label || 'Pendente').toLowerCase()}`,
+    o.description
+  ]
+    .filter(Boolean)
+    .join('\n');
 }
 
 export function combina(o, termo) {
