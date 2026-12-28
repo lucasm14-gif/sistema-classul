@@ -14,3 +14,8 @@ fotos/
 EmissorNFe c/
 *.pfx
 *.p12
+
+# app Android
+android/build/
+*.apk
+*.jks
